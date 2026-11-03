@@ -1,0 +1,874 @@
+import { useCallback, useEffect, useState } from 'react';
+import { FiAlertTriangle, FiPlus, FiRefreshCw } from 'react-icons/fi';
+
+import AdminShell from '../../Components/AdminShell';
+import { AdminTable } from '../../Components/AdminTable';
+import { adminApi, CURRENCIES, formatMoney, toMinorUnits } from '../../services/admin';
+
+/**
+ * What ReadHub sells, and what has to be paid for.
+ *
+ * Everything on this screen was deliberately kept out of the codebase. A price
+ * in a config file is a price nobody can change without a deploy, and a feature
+ * gated in an `if` is one nobody can ungate when it turns out to be the wrong
+ * call. Both live in the database and are set here.
+ *
+ * The screen is in three parts because they are three different decisions:
+ *
+ *   What is happening   money as it stands, and the two numbers that mean a
+ *                       person is out of pocket right now.
+ *   Plans               what is on sale, at what price, including what.
+ *   Gating              which features actually require a plan. Everything is
+ *                       free until somebody here says otherwise.
+ *
+ * Gating is the destructive one. Turning a switch on takes something away from
+ * everyone who had it, so the screen shows which plans sell the feature before
+ * the switch is touched, and the server refuses to gate anything no plan
+ * includes -- taking a feature away with no way to buy it back.
+ */
+
+const INTERVALS = [
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'quarterly', label: 'Quarterly' },
+  { value: 'yearly', label: 'Yearly' },
+];
+
+const PLAN_COLUMNS = ['Plan', 'For', 'Price', 'Includes', 'Subscribers', 'Status', ''];
+
+export default function Billing() {
+  const [overview, setOverview] = useState(null);
+  const [plans, setPlans] = useState([]);
+  const [features, setFeatures] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const [composing, setComposing] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [nextOverview, nextPlans, nextFeatures] = await Promise.all([
+        adminApi.billing.overview(),
+        adminApi.billing.plans(),
+        adminApi.billing.features(),
+      ]);
+      setOverview(nextOverview);
+      setPlans(nextPlans);
+      setFeatures(nextFeatures);
+      setError('');
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Could not load billing.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const say = (message) => {
+    setNotice(message);
+    // Long enough to read, short enough that it is gone before it becomes part
+    // of the furniture.
+    setTimeout(() => setNotice(''), 6000);
+  };
+
+  const runReconcile = async () => {
+    setBusy('reconcile');
+    try {
+      const report = await adminApi.billing.reconcile();
+      say(
+        `Checked ${report.checked ?? 0}. Granted ${report.granted ?? 0}, still pending ${
+          report.stillPending ?? 0
+        }.`,
+      );
+      await load();
+    } catch (err) {
+      setError(err?.response?.data?.message || 'The sweep could not be run.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const retrySetup = async (plan) => {
+    setBusy(plan._id);
+    try {
+      await adminApi.billing.retryPlanSetup(plan._id);
+      say(`${plan.name} is now on sale.`);
+      await load();
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Flutterwave would not accept the plan.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const archive = async (plan) => {
+    const warning = plan.subscribers
+      ? `${plan.subscribers} ${
+          plan.subscribers === 1 ? 'person is' : 'people are'
+        } on ${plan.name}. They keep it and keep renewing; it just stops being offered to anyone new.`
+      : `${plan.name} will stop being offered.`;
+
+    if (!window.confirm(`${warning}\n\nTake it off sale?`)) return;
+
+    setBusy(plan._id);
+    try {
+      await adminApi.billing.archivePlan(plan._id);
+      say(`${plan.name} is off sale.`);
+      await load();
+    } catch (err) {
+      setError(err?.response?.data?.message || 'The plan could not be archived.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <AdminShell
+      title="Billing"
+      actions={
+        <button
+          type="button"
+          onClick={runReconcile}
+          disabled={busy === 'reconcile'}
+          className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-line px-4 text-label_Large text-ink-soft transition-colors hover:text-ink disabled:opacity-50"
+        >
+          <FiRefreshCw
+            size={16}
+            aria-hidden="true"
+            className={busy === 'reconcile' ? 'animate-spin' : undefined}
+          />
+          <span className="hidden sm:inline">Check payments now</span>
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        <p className="text-body_Medium text-ink-soft">
+          Set what ReadHub charges for, and what a plan is needed for.
+        </p>
+
+        {error && (
+          <p className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-body_Medium text-danger">
+            {error}
+          </p>
+        )}
+
+        {notice && (
+          <p
+            role="status"
+            className="rounded-lg border border-success/30 bg-success/10 p-4 text-body_Medium text-success"
+          >
+            {notice}
+          </p>
+        )}
+
+        <Oversight overview={overview} loading={loading} />
+
+        <Plans
+          plans={plans}
+          loading={loading}
+          busy={busy}
+          onCompose={() => setComposing(true)}
+          onEdit={setEditing}
+          onRetry={retrySetup}
+          onArchive={archive}
+        />
+
+        <Gating features={features} plans={plans} loading={loading} onChanged={load} onSay={say} />
+      </div>
+
+      {composing && (
+        <PlanForm
+          onClose={() => setComposing(false)}
+          onSaved={async (message) => {
+            setComposing(false);
+            say(message);
+            await load();
+          }}
+        />
+      )}
+
+      {editing && (
+        <PlanForm
+          plan={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async (message) => {
+            setEditing(null);
+            say(message);
+            await load();
+          }}
+        />
+      )}
+    </AdminShell>
+  );
+}
+
+/* --------------------------------------------------------------- oversight */
+
+function Oversight({ overview, loading }) {
+  const subscriptions = overview?.subscriptions ?? {};
+
+  return (
+    <section className="flex flex-col gap-4">
+      {/*
+        The two alarms, above the counts.
+
+        Both mean somebody's money is in an unhappy place, and neither is
+        something a number in a row of five tiles would be noticed in.
+      */}
+      {!loading && overview?.ungrantedPayments > 0 && (
+        <Alarm>
+          <strong className="font-semibold">
+            {overview.ungrantedPayments} payment
+            {overview.ungrantedPayments === 1 ? ' has' : 's have'} been taken without access being
+            granted.
+          </strong>{' '}
+          The sweep retries these every five minutes. If the number is not falling, these people
+          have paid and have nothing.
+        </Alarm>
+      )}
+
+      {!loading && overview?.uncancellableSubscriptions > 0 && (
+        <Alarm>
+          <strong className="font-semibold">
+            {overview.uncancellableSubscriptions} subscription
+            {overview.uncancellableSubscriptions === 1 ? '' : 's'} cannot be cancelled from here.
+          </strong>{' '}
+          Flutterwave has not told us their subscription id yet, so neither the subscriber nor you
+          can stop the renewal. It is retried automatically; if it persists, stop them in the
+          Flutterwave dashboard.
+        </Alarm>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Active" value={subscriptions.active} loading={loading} />
+        <Stat label="Renewal failing" value={subscriptions.pastDue} loading={loading} />
+        <Stat label="Cancelling" value={subscriptions.cancelling} loading={loading} />
+        <Stat label="Checkouts open" value={overview?.pendingIntents} loading={loading} />
+      </div>
+
+      {!loading && overview?.needsAttention?.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 sm:p-6">
+          <h2 className="text-tittle_Medium font-bold text-ink">Stuck checkouts</h2>
+          <p className="text-body_Small text-ink-soft">
+            Open for more than an hour. Usually somebody who closed the page; the sweep closes them
+            after a day.
+          </p>
+
+          <ul className="flex flex-col divide-y divide-line">
+            {overview.needsAttention.map((intent) => (
+              <li
+                key={intent.txRef}
+                className="flex items-center justify-between gap-3 py-2 text-body_Small"
+              >
+                <code className="min-w-0 truncate text-ink-soft">{intent.txRef}</code>
+                <span className="shrink-0 tabular-nums text-ink">
+                  {formatMoney(intent.expectedAmountMinor, intent.currency)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Alarm({ children }) {
+  return (
+    <p className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger/10 p-4 text-body_Medium text-danger">
+      <FiAlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+function Stat({ label, value, loading }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border border-line bg-surface p-4">
+      <span className="text-label_Medium text-ink-soft">{label}</span>
+      {loading ? (
+        <span className="mt-1 h-8 w-12 animate-pulse rounded bg-surface-variant" />
+      ) : (
+        <span className="text-headline_Small font-extrabold tabular-nums text-ink">
+          {Number(value ?? 0).toLocaleString()}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------- plans */
+
+function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) {
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col">
+          <h2 className="text-tittle_Medium font-bold text-ink">Plans</h2>
+          <p className="text-body_Small text-ink-soft">
+            A price can never be edited once a plan exists. Archive it and make a new one.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onCompose}
+          className="flex h-10 items-center gap-2 rounded-full px-4 text-label_Large font-semibold text-white"
+          style={{ backgroundColor: 'var(--brand-500)' }}
+        >
+          <FiPlus size={16} aria-hidden="true" /> New plan
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="h-40 animate-pulse rounded-xl bg-surface-variant" />
+      ) : plans.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line p-10 text-center">
+          <p className="text-body_Medium text-ink">Nothing is on sale yet.</p>
+          <p className="text-body_Small text-ink-soft">
+            Make a plan, then decide which features need it.
+          </p>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-line bg-surface">
+        <AdminTable columns={PLAN_COLUMNS}>
+          {plans.map((plan) => (
+            <tr key={plan._id} className="border-t border-line">
+              <td className="px-4 py-3">
+                <div className="flex flex-col">
+                  <span className="font-semibold text-ink">{plan.name}</span>
+                  {plan.description && (
+                    <span className="text-label_Small text-ink-soft">{plan.description}</span>
+                  )}
+                </div>
+              </td>
+
+              <td className="px-4 py-3 capitalize text-ink-soft">{plan.audience}</td>
+
+              <td className="whitespace-nowrap px-4 py-3 tabular-nums text-ink">
+                {formatMoney(plan.amountMinor, plan.currency)}
+                <span className="text-label_Small text-ink-faint">
+                  {' '}
+                  / {String(plan.interval).replace('ly', '')}
+                </span>
+              </td>
+
+              <td className="px-4 py-3 tabular-nums text-ink-soft">
+                {plan.features?.length ?? 0}
+              </td>
+
+              <td className="px-4 py-3 tabular-nums text-ink-soft">{plan.subscribers ?? 0}</td>
+
+              <td className="px-4 py-3">
+                <PlanStatus plan={plan} />
+              </td>
+
+              <td className="px-4 py-3">
+                <div className="flex justify-end gap-3 text-label_Small">
+                  {/*
+                    A plan with no Flutterwave id was saved here but never made
+                    there. It is invisible to buyers until this succeeds, which
+                    is the safe half of the failure to be left in.
+                  */}
+                  {!plan.flwPlanId && (
+                    <button
+                      type="button"
+                      onClick={() => onRetry(plan)}
+                      disabled={busy === plan._id}
+                      className="font-semibold text-brand disabled:opacity-50"
+                    >
+                      Retry setup
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onEdit(plan)}
+                    className="text-ink-soft transition-colors hover:text-ink"
+                  >
+                    Edit
+                  </button>
+
+                  {plan.active && (
+                    <button
+                      type="button"
+                      onClick={() => onArchive(plan)}
+                      disabled={busy === plan._id}
+                      className="text-danger disabled:opacity-50"
+                    >
+                      Archive
+                    </button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </AdminTable>
+
+        {/*
+          The same rows as cards below the table's breakpoint.
+
+          AdminTable is desktop-only by design -- seven columns of plan detail
+          cannot be read on a phone -- so the actions have to exist here too, or
+          a plan that failed its Flutterwave setup could not be retried from the
+          device the admin happens to have.
+        */}
+        <ul className="flex flex-col divide-y divide-line lg:hidden">
+          {plans.map((plan) => (
+            <li key={plan._id} className="flex flex-col gap-2 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col">
+                  <span className="truncate text-label_Large font-semibold text-ink">
+                    {plan.name}
+                  </span>
+                  <span className="text-label_Medium text-ink-faint">
+                    {formatMoney(plan.amountMinor, plan.currency)} / {plan.interval} ·{' '}
+                    {plan.audience}s
+                  </span>
+                  <span className="text-label_Medium text-ink-faint">
+                    {`${plan.features?.length ?? 0} ${
+                      plan.features?.length === 1 ? 'feature' : 'features'
+                    }`}
+                    {` · ${plan.subscribers ?? 0} ${
+                      plan.subscribers === 1 ? 'subscriber' : 'subscribers'
+                    }`}
+                  </span>
+                </div>
+
+                <PlanStatus plan={plan} />
+              </div>
+
+              <div className="flex gap-4 text-label_Medium">
+                {!plan.flwPlanId && (
+                  <button
+                    type="button"
+                    onClick={() => onRetry(plan)}
+                    disabled={busy === plan._id}
+                    className="font-semibold text-brand disabled:opacity-50"
+                  >
+                    Retry setup
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onEdit(plan)}
+                  className="text-ink-soft transition-colors hover:text-ink"
+                >
+                  Edit
+                </button>
+
+                {plan.active && (
+                  <button
+                    type="button"
+                    onClick={() => onArchive(plan)}
+                    disabled={busy === plan._id}
+                    className="text-danger disabled:opacity-50"
+                  >
+                    Archive
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Three states, not two.
+ *
+ * "On sale" is the only one that means a reader can actually buy it, and a plan
+ * that exists here but not at Flutterwave looks active enough to be mistaken
+ * for one unless it is said plainly.
+ */
+function PlanStatus({ plan }) {
+  if (!plan.active) {
+    return (
+      <span className="inline-flex rounded-full bg-surface-variant px-3 py-1 text-label_Small font-semibold text-ink-faint">
+        Archived
+      </span>
+    );
+  }
+
+  if (!plan.flwPlanId) {
+    return (
+      <span className="inline-flex rounded-full bg-danger/15 px-3 py-1 text-label_Small font-semibold text-danger">
+        Not set up
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex rounded-full bg-success/15 px-3 py-1 text-label_Small font-semibold text-success">
+      On sale
+    </span>
+  );
+}
+
+/* -------------------------------------------------------------- plan form */
+
+/**
+ * Making a plan, or changing what an existing one says.
+ *
+ * The price fields are shown only when creating. On an existing plan they are
+ * absent rather than disabled: the server refuses a price change outright, and
+ * a greyed-out field that still shows the old number invites somebody to try.
+ */
+function PlanForm({ plan, onClose, onSaved }) {
+  const isNew = !plan;
+
+  const [name, setName] = useState(plan?.name ?? '');
+  const [description, setDescription] = useState(plan?.description ?? '');
+  const [audience, setAudience] = useState(plan?.audience ?? 'reader');
+  const [interval, setInterval] = useState(plan?.interval ?? 'monthly');
+  const [currency, setCurrency] = useState(plan?.currency ?? 'NGN');
+  const [price, setPrice] = useState('');
+  const [features, setFeatures] = useState(plan?.features ?? []);
+
+  const [catalogue, setCatalogue] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  useEffect(() => {
+    adminApi.billing.features().then(setCatalogue).catch(() => setCatalogue([]));
+  }, []);
+
+  const toggle = (key) =>
+    setFeatures((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    );
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setProblem('');
+
+    if (!name.trim()) return setProblem('Give the plan a name.');
+
+    setSaving(true);
+    try {
+      if (isNew) {
+        const amountMinor = toMinorUnits(price, currency);
+        if (!Number.isFinite(amountMinor)) {
+          setSaving(false);
+          return setProblem('Enter a price greater than zero.');
+        }
+
+        await adminApi.billing.createPlan({
+          name: name.trim(),
+          description: description.trim(),
+          audience,
+          interval,
+          amountMinor,
+          currency,
+          features,
+        });
+        await onSaved(`${name.trim()} is on sale.`);
+      } else {
+        await adminApi.billing.updatePlan(plan._id, {
+          name: name.trim(),
+          description: description.trim(),
+          features,
+        });
+        await onSaved(`${name.trim()} updated.`);
+      }
+    } catch (err) {
+      /*
+        The server's own words.
+
+        It is the one that knows a plan was saved here but refused by
+        Flutterwave, and that distinction decides what the admin does next.
+      */
+      setProblem(err?.response?.data?.message || 'The plan could not be saved.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6">
+      <form
+        onSubmit={submit}
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-t-2xl bg-surface p-6 sm:rounded-2xl"
+      >
+        <h2 className="text-tittle_Large font-bold text-ink">
+          {isNew ? 'New plan' : `Edit ${plan.name}`}
+        </h2>
+
+        {problem && (
+          <p className="rounded-lg border border-danger/30 bg-danger/10 p-3 text-body_Small text-danger">
+            {problem}
+          </p>
+        )}
+
+        <Field label="Name">
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Premium"
+            className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink outline-none focus:border-brand"
+          />
+        </Field>
+
+        <Field label="Description" hint="Shown to readers on the plan card.">
+          <input
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="Everything, with no limits"
+            className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink outline-none focus:border-brand"
+          />
+        </Field>
+
+        {isNew ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Sold to">
+                <select
+                  value={audience}
+                  onChange={(event) => setAudience(event.target.value)}
+                  className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink outline-none focus:border-brand"
+                >
+                  <option value="reader">Readers</option>
+                  <option value="community">Communities</option>
+                </select>
+              </Field>
+
+              <Field label="Billed">
+                <select
+                  value={interval}
+                  onChange={(event) => setInterval(event.target.value)}
+                  className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink outline-none focus:border-brand"
+                >
+                  {INTERVALS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-[1fr_7rem] gap-3">
+              <Field label="Price" hint="Charged every period. This can never be edited later.">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  value={price}
+                  onChange={(event) => setPrice(event.target.value)}
+                  placeholder="1500"
+                  className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium tabular-nums text-ink outline-none focus:border-brand"
+                />
+              </Field>
+
+              <Field label="Currency">
+                <select
+                  value={currency}
+                  onChange={(event) => setCurrency(event.target.value)}
+                  className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink outline-none focus:border-brand"
+                >
+                  {CURRENCIES.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </>
+        ) : (
+          <p className="rounded-lg bg-surface-variant p-3 text-body_Small text-ink-soft">
+            {formatMoney(plan.amountMinor, plan.currency)} / {plan.interval}, sold to{' '}
+            {plan.audience}s. A price cannot be changed on a plan people are already paying —
+            archive it and make a new one.
+          </p>
+        )}
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className="pb-1 text-label_Medium font-semibold text-ink">Includes</legend>
+          <p className="pb-1 text-label_Small text-ink-soft">
+            A feature only needs this plan once it is gated below.
+          </p>
+
+          {catalogue.map((feature) => (
+            <label
+              key={feature.key}
+              className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3"
+            >
+              <input
+                type="checkbox"
+                checked={features.includes(feature.key)}
+                onChange={() => toggle(feature.key)}
+                className="mt-1 h-4 w-4 shrink-0 accent-[var(--brand-500)]"
+              />
+              <span className="flex min-w-0 flex-col">
+                <span className="text-body_Medium text-ink">{feature.label}</span>
+                <span className="text-label_Small text-ink-soft">{feature.description}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+
+        <div className="flex justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 rounded-full border border-line px-5 text-label_Large text-ink-soft"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="h-11 rounded-full px-5 text-label_Large font-semibold text-white disabled:opacity-60"
+            style={{ backgroundColor: 'var(--brand-500)' }}
+          >
+            {saving ? 'Saving…' : isNew ? 'Create plan' : 'Save'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Field({ label, hint, children }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-label_Medium font-semibold text-ink">{label}</span>
+      {children}
+      {hint && <span className="text-label_Small text-ink-soft">{hint}</span>}
+    </label>
+  );
+}
+
+/* ------------------------------------------------------------------ gating */
+
+/**
+ * Which features need a plan.
+ *
+ * Off by default, and that default matters: adding a feature to the catalogue
+ * must never quietly take it away from anyone. Turning one on is a decision,
+ * made by a named person, and the screen says what it will cost people before
+ * the switch moves.
+ */
+function Gating({ features, plans, loading, onChanged, onSay }) {
+  const [busy, setBusy] = useState('');
+  const [refused, setRefused] = useState({});
+
+  const sellable = plans.filter((plan) => plan.active && plan.flwPlanId);
+
+  const set = async (feature, gated) => {
+    if (gated) {
+      const sellers = sellable.filter((plan) => (plan.features ?? []).includes(feature.key));
+      if (
+        !window.confirm(
+          `Everyone who has "${feature.label}" today will lose it unless they are on ${
+            sellers.length === 1 ? sellers[0].name : `one of ${sellers.length} plans`
+          }.\n\nGate it?`,
+        )
+      ) {
+        return;
+      }
+    }
+
+    setBusy(feature.key);
+    setRefused((current) => ({ ...current, [feature.key]: '' }));
+    try {
+      await adminApi.billing.setGate(feature.key, gated);
+      onSay(gated ? `"${feature.label}" now needs a plan.` : `"${feature.label}" is free again.`);
+      await onChanged();
+    } catch (err) {
+      // Shown against the row rather than at the top of the page: the reason is
+      // always about this one feature, and the fix is to put it on a plan.
+      setRefused((current) => ({
+        ...current,
+        [feature.key]: err?.response?.data?.message || 'That could not be changed.',
+      }));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-col">
+        <h2 className="text-tittle_Medium font-bold text-ink">What needs a plan</h2>
+        <p className="text-body_Small text-ink-soft">
+          Everything is free until it is gated here. Gating takes a feature away from everyone not
+          on a plan that includes it.
+        </p>
+      </div>
+
+      {loading ? (
+        <div className="h-48 animate-pulse rounded-xl bg-surface-variant" />
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {features.map((feature) => (
+            <li
+              key={feature.key}
+              className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-body_Medium font-semibold text-ink">{feature.label}</span>
+                <span className="text-body_Small text-ink-soft">{feature.description}</span>
+
+                <span className="pt-1 text-label_Small text-ink-faint">
+                  {feature.includedIn?.length
+                    ? `On ${feature.includedIn.map((plan) => plan.name).join(', ')}`
+                    : 'On no plan yet'}
+                </span>
+
+                {refused[feature.key] && (
+                  <span className="pt-1 text-label_Small text-danger">{refused[feature.key]}</span>
+                )}
+              </div>
+
+              <Toggle
+                checked={feature.gated}
+                busy={busy === feature.key}
+                label={`Require a plan for ${feature.label}`}
+                onChange={(next) => set(feature, next)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The switch.
+ *
+ * A real checkbox underneath, so it is reachable by keyboard and announced as
+ * what it is, with the track and knob drawn over it.
+ */
+function Toggle({ checked, busy, label, onChange }) {
+  return (
+    <label className="flex shrink-0 cursor-pointer items-center gap-3 self-start sm:self-auto">
+      <span className="text-label_Medium text-ink-soft">{checked ? 'Needs a plan' : 'Free'}</span>
+
+      <span className="relative inline-flex">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={busy}
+          aria-label={label}
+          onChange={(event) => onChange(event.target.checked)}
+          className="peer h-6 w-11 cursor-pointer appearance-none rounded-full bg-surface-variant transition-colors checked:bg-[var(--brand-500)] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-500)]"
+        />
+        <span className="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
+      </span>
+    </label>
+  );
+}

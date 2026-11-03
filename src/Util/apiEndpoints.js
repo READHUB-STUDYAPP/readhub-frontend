@@ -11,6 +11,13 @@ export const apiEndpoints = {
     ADMIN_INVITES: "admin/invites",
     ADMIN_INVITE: "admin/invite",
     ADMIN_ACCEPT_INVITE: "admin/invite/accept",
+
+    // Billing. Plans and feature gating are set here and nowhere else: a price
+    // typed into a config file is a price nobody can change without a deploy.
+    ADMIN_BILLING_OVERVIEW: "admin/billing/overview",
+    ADMIN_BILLING_RECONCILE: "admin/billing/reconcile",
+    ADMIN_BILLING_PLANS: "admin/billing/plans",
+    ADMIN_BILLING_FEATURES: "admin/billing/features",
     REGISTER: "auth/register",
     REFRESH_TOKEN: "auth/refresh",
     LOGOUT: "auth/logout",

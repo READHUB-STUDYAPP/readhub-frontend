@@ -38,6 +38,7 @@ import ViewEpub from "./Features/ViewEpub";
 import Dashboard from "./Pages/Admin/Dashboard";
 import Readers from "./Pages/Admin/Readers";
 import Books from "./Pages/Admin/Books";
+import Billing from "./Pages/Admin/Billing";
 import AdminLogin from "./Pages/Admin/AdminLogin";
 import AdminAcceptInvite from "./Pages/Admin/AdminAcceptInvite";
 
@@ -161,6 +162,7 @@ function App() {
         <Route path="/admin/dashboard" element={<Dashboard />} />
         <Route path="/admin/readers" element={<Readers />} />
         <Route path="/admin/books" element={<Books />} />
+        <Route path="/admin/billing" element={<Billing />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin/accept-invite" element={<AdminAcceptInvite />} />
     </Routes>
