@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   FiBarChart2,
   FiCreditCard,
+  FiShield,
   FiGrid,
   FiLogOut,
   FiMenu,
@@ -20,6 +21,7 @@ const NAV = [
   { to: '/admin/readers', label: 'Readers', Icon: FiUsers },
   { to: '/admin/books', label: 'Books', Icon: FiBarChart2 },
   { to: '/admin/billing', label: 'Billing', Icon: FiCreditCard },
+  { to: '/admin/audit', label: 'Audit log', Icon: FiShield },
 ];
 
 /**

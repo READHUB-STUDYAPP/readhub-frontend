@@ -128,6 +128,43 @@ export const adminApi = {
       return data;
     },
   },
+
+  /**
+   * The audit trail.
+   *
+   * Read-only, and there is nothing here to change that. No update call, no
+   * delete call -- the value of the trail rests on an administrator being
+   * unable to tidy it afterwards.
+   */
+  audit: {
+    async list(params) {
+      const { data } = await axiosConfig.get(apiEndpoints.ADMIN_AUDIT, { params });
+      return {
+        rows: Array.isArray(data?.data) ? data.data : [],
+        page: data?.page ?? 1,
+        total: data?.total ?? 0,
+        totalPages: data?.totalPages ?? 1,
+      };
+    },
+
+    async filters() {
+      const { data } = await axiosConfig.get(apiEndpoints.ADMIN_AUDIT_FILTERS);
+      return {
+        categories: Array.isArray(data?.categories) ? data.categories : [],
+        actions: Array.isArray(data?.actions) ? data.actions : [],
+      };
+    },
+
+    async summary() {
+      const { data } = await axiosConfig.get(apiEndpoints.ADMIN_AUDIT_SUMMARY);
+      return {
+        since: data?.since,
+        byCategory: data?.byCategory ?? {},
+        failures: data?.failures ?? 0,
+        recent: Array.isArray(data?.recent) ? data.recent : [],
+      };
+    },
+  },
 };
 
 /* ----------------------------------------------------------------- money */

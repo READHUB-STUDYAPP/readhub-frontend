@@ -18,6 +18,12 @@ export const apiEndpoints = {
     ADMIN_BILLING_RECONCILE: "admin/billing/reconcile",
     ADMIN_BILLING_PLANS: "admin/billing/plans",
     ADMIN_BILLING_FEATURES: "admin/billing/features",
+
+    // The audit trail. Read-only by design: there is no edit or delete
+    // endpoint, because a log an administrator can tidy proves nothing.
+    ADMIN_AUDIT: "admin/audit",
+    ADMIN_AUDIT_FILTERS: "admin/audit/filters",
+    ADMIN_AUDIT_SUMMARY: "admin/audit/summary",
     REGISTER: "auth/register",
     REFRESH_TOKEN: "auth/refresh",
     LOGOUT: "auth/logout",
