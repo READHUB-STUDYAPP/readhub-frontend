@@ -77,7 +77,7 @@ const FEATURES = [
   {
     n: '03',
     Icon: FiHeart,
-    title: 'Ready Buddy',
+    title: 'Reading Buddy',
     body: 'Meet a compatible reading partner who helps you stay encouraged and accountable.',
     visual: 'pair',
   },
@@ -227,13 +227,22 @@ function CardVisual({ kind }) {
   if (kind === 'books') {
     return (
       <div className="lp-minibooks" aria-hidden="true">
-        <span className="lp-minibook" style={{ background: 'linear-gradient(160deg,#3b82f6,#2563eb)' }}>
+        <span
+          className="lp-minibook"
+          style={{ background: 'linear-gradient(160deg,#3b82f6,#2563eb)' }}
+        >
           Atomic Habits
         </span>
-        <span className="lp-minibook" style={{ background: 'linear-gradient(160deg,#fb7a45,#f15a29)' }}>
+        <span
+          className="lp-minibook"
+          style={{ background: 'linear-gradient(160deg,#fb7a45,#f15a29)' }}
+        >
           Think Again
         </span>
-        <span className="lp-minibook" style={{ background: 'linear-gradient(160deg,#27364d,#0f1a2e)' }}>
+        <span
+          className="lp-minibook"
+          style={{ background: 'linear-gradient(160deg,#27364d,#0f1a2e)' }}
+        >
           Deep Work
         </span>
       </div>
@@ -480,7 +489,11 @@ export default function Landing() {
                   <Link to="/signup" className="lp-btn lp-btn--primary">
                     Get started for free <Arrow />
                   </Link>
-                  <button type="button" className="lp-btn lp-btn--ghost" onClick={() => go('features')}>
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn--ghost"
+                    onClick={() => go('features')}
+                  >
                     Explore ReadHub <Arrow />
                   </button>
                 </div>
@@ -636,8 +649,8 @@ export default function Landing() {
                 </h2>
                 <p className="lp-lead lp-reveal" style={{ '--d': '120ms' }}>
                   Connect with students and readers who share your curiosity. Exchange ideas,
-                  discuss books, join reading challenges, and find the encouragement to keep
-                  showing up.
+                  discuss books, join reading challenges, and find the encouragement to keep showing
+                  up.
                 </p>
 
                 <ul className="lp-checklist lp-reveal" style={{ '--d': '180ms' }}>
@@ -663,7 +676,7 @@ export default function Landing() {
           <div className="lp-shell">
             <div className="lp-split">
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                <p className="lp-eyebrow lp-reveal">Ready Buddy</p>
+                <p className="lp-eyebrow lp-reveal">Reading Buddy</p>
                 <h2 className="lp-h3 lp-reveal" style={{ '--d': '60ms', color: '#fff' }}>
                   Find someone who keeps you accountable.
                 </h2>
