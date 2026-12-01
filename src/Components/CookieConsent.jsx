@@ -77,11 +77,28 @@ export default function CookieConsent() {
       aria-label="Cookie notice"
       className="fixed inset-x-0 bottom-0 z-[70] p-3 sm:p-4"
     >
-      <div className="mx-auto flex max-w-3xl flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-lg sm:flex-row sm:items-center sm:gap-4">
-        <p className="min-w-0 flex-1 text-body_Small leading-relaxed text-ink-soft">
+      {/*
+        One fixed treatment, not the app's theme tokens.
+
+        This notice appears on two surfaces with different rules: the app,
+        which follows light or dark, and the landing page, which is locked
+        light so it renders the same everywhere. Using `bg-surface` meant a
+        visitor on a dark-mode phone got a dark bar sitting on a light page.
+        A notice that looks deliberate on both grounds is worth more than one
+        that matches whichever theme happened to resolve.
+      */}
+      <div
+        className="mx-auto flex max-w-3xl flex-col gap-3 rounded-xl p-4 shadow-lg sm:flex-row sm:items-center sm:gap-4"
+        style={{ backgroundColor: '#0f1a2e', border: '1px solid rgb(255 255 255 / 0.1)' }}
+      >
+        <p className="min-w-0 flex-1 text-body_Small leading-relaxed" style={{ color: '#a9b6cb' }}>
           We use a cookie to keep you signed in. It is needed for ReadHub to work and we do not use
           cookies to track you or to advertise.{' '}
-          <Link to="/privacy" className="font-semibold text-brand hover:underline">
+          <Link
+            to="/privacy"
+            className="font-semibold hover:underline"
+            style={{ color: '#7fb0ff' }}
+          >
             Read the privacy policy
           </Link>
           .
@@ -90,7 +107,8 @@ export default function CookieConsent() {
         <button
           type="button"
           onClick={dismiss}
-          className="shrink-0 rounded-full bg-brand px-5 py-2.5 text-body_Small font-semibold text-white transition-colors hover:bg-brand-strong"
+          className="shrink-0 rounded-full px-5 py-2.5 text-body_Small font-semibold text-white transition-opacity hover:opacity-90"
+          style={{ backgroundColor: '#2563eb' }}
         >
           Got it
         </button>
