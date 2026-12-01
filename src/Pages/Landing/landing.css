@@ -5,7 +5,7 @@
  * deliberate. The app resolves light/dark into `data-theme` on the root, so a
  * visitor whose phone is in dark mode would otherwise see this page inverted --
  * and a design that renders two different ways cannot be pixel-perfect against
- * one comp. The two dark bands here (Ready Buddy, the footer) are dark because
+ * one comp. The two dark bands here (Reading Buddy, the footer) are dark because
  * the design says so, not because of anybody's system setting.
  *
  * Nothing in this file reads an app token, and nothing outside this file reads
@@ -53,7 +53,12 @@
 
   background: var(--white);
   color: var(--ink);
-  font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family:
+    'Manrope',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
 }
