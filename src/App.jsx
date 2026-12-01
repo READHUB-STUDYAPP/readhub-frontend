@@ -1,13 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import AppShell from "./Components/AppShell";
-import SplashScreen from "./Components/SplashScreen";
+import { lazy, Suspense, useEffect, useState } from 'react';
+import AppShell from './Components/AppShell';
+import SplashScreen from './Components/SplashScreen';
 
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import GoalCelebrationOverlay from "./Components/GoalCelebrationOverlay";
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import GoalCelebrationOverlay from './Components/GoalCelebrationOverlay';
+import CookieConsent from './Components/CookieConsent';
 
 // Eager: this is the route a first-time visitor lands on, so it must not
 // wait on a second round trip before anything appears.
-import Landing from "./Pages/Landing";
+import Landing from './Pages/Landing';
 
 /*
  * Everything past the front door loads on demand.
@@ -19,42 +20,41 @@ import Landing from "./Pages/Landing";
  * else, and a signed-in reader pays for a chunk only when they open that part
  * of the app.
  */
-const Home = lazy(() => import("./Pages/Home"));
-const Library = lazy(() => import("./Pages/Library"));
-const Notes = lazy(() => import("./Pages/Notes"));
-const Explore = lazy(() => import("./Pages/Explore"));
-const Focus = lazy(() => import("./Pages/Focus"));
-const ViewPdf = lazy(() => import("./Features/ViewPdf"));
-const ViewEpub = lazy(() => import("./Features/ViewEpub"));
-const Group = lazy(() => import("./Pages/Groups/Group"));
-const GroupComments = lazy(() => import("./Pages/Groups/GroupComments"));
-const Groups = lazy(() => import("./Pages/Groups/Groups"));
-const Communities = lazy(() => import("./Pages/Communities/Communities"));
-const Community = lazy(() => import("./Pages/Communities/Community"));
-const JoinCommunity = lazy(() => import("./Pages/Communities/JoinCommunity"));
-const Buddies = lazy(() => import("./Pages/Buddies/Buddies"));
-const BuddyProfile = lazy(() => import("./Pages/Buddies/BuddyProfile"));
-const BuddySpace = lazy(() => import("./Pages/Buddies/BuddySpace"));
-const Signup = lazy(() => import("./Pages/Auth/Signup"));
-const Login = lazy(() => import("./Pages/Auth/Login"));
-const ForgotPassword = lazy(() => import("./Pages/Auth/ForgotPassword"));
-const Otp = lazy(() => import("./Pages/Auth/Otp"));
-const NewPassword = lazy(() => import("./Pages/Auth/NewPassword"));
-const Profile = lazy(() => import("./Pages/Profile/Profile"));
-const Settings = lazy(() => import("./Pages/Profile/Settings"));
-const Statistics = lazy(() => import("./Pages/Profile/Statistics"));
-const Privacy = lazy(() => import("./Pages/Legal/Privacy"));
-const Terms = lazy(() => import("./Pages/Legal/Terms"));
-const Dashboard = lazy(() => import("./Pages/Admin/Dashboard"));
-const Readers = lazy(() => import("./Pages/Admin/Readers"));
-const Books = lazy(() => import("./Pages/Admin/Books"));
-const AdminLogin = lazy(() => import("./Pages/Admin/AdminLogin"));
-const AdminAcceptInvite = lazy(() => import("./Pages/Admin/AdminAcceptInvite"));
+const Home = lazy(() => import('./Pages/Home'));
+const Library = lazy(() => import('./Pages/Library'));
+const Notes = lazy(() => import('./Pages/Notes'));
+const Explore = lazy(() => import('./Pages/Explore'));
+const Focus = lazy(() => import('./Pages/Focus'));
+const ViewPdf = lazy(() => import('./Features/ViewPdf'));
+const ViewEpub = lazy(() => import('./Features/ViewEpub'));
+const Group = lazy(() => import('./Pages/Groups/Group'));
+const GroupComments = lazy(() => import('./Pages/Groups/GroupComments'));
+const Groups = lazy(() => import('./Pages/Groups/Groups'));
+const Communities = lazy(() => import('./Pages/Communities/Communities'));
+const Community = lazy(() => import('./Pages/Communities/Community'));
+const JoinCommunity = lazy(() => import('./Pages/Communities/JoinCommunity'));
+const Buddies = lazy(() => import('./Pages/Buddies/Buddies'));
+const BuddyProfile = lazy(() => import('./Pages/Buddies/BuddyProfile'));
+const BuddySpace = lazy(() => import('./Pages/Buddies/BuddySpace'));
+const Signup = lazy(() => import('./Pages/Auth/Signup'));
+const Login = lazy(() => import('./Pages/Auth/Login'));
+const ForgotPassword = lazy(() => import('./Pages/Auth/ForgotPassword'));
+const Otp = lazy(() => import('./Pages/Auth/Otp'));
+const NewPassword = lazy(() => import('./Pages/Auth/NewPassword'));
+const Profile = lazy(() => import('./Pages/Profile/Profile'));
+const Settings = lazy(() => import('./Pages/Profile/Settings'));
+const Statistics = lazy(() => import('./Pages/Profile/Statistics'));
+const Privacy = lazy(() => import('./Pages/Legal/Privacy'));
+const Terms = lazy(() => import('./Pages/Legal/Terms'));
+const Dashboard = lazy(() => import('./Pages/Admin/Dashboard'));
+const Readers = lazy(() => import('./Pages/Admin/Readers'));
+const Books = lazy(() => import('./Pages/Admin/Books'));
+const Billing = lazy(() => import('./Pages/Admin/Billing'));
+const Audit = lazy(() => import('./Pages/Admin/Audit'));
+const AdminLogin = lazy(() => import('./Pages/Admin/AdminLogin'));
+const AdminAcceptInvite = lazy(() => import('./Pages/Admin/AdminAcceptInvite'));
 
-
-import TimerControler from "./Components/TimerControler";
-
-
+import TimerControler from './Components/TimerControler';
 
 /** How long the splash holds before the app appears. */
 const SPLASH_MS = 1400;
@@ -72,7 +72,7 @@ const SPLASH_MS = 1400;
 function LandingOrHome() {
   let signedIn = false;
   try {
-    signedIn = Boolean(localStorage.getItem("token"));
+    signedIn = Boolean(localStorage.getItem('token'));
   } catch {
     // Private mode, or storage blocked. Treat it as signed out: the landing
     // page is the safe answer for somebody we cannot identify.
@@ -94,17 +94,17 @@ function App() {
    * auth screens stay outside it: those want the whole window.
    */
   const shellRoutes = [
-    "/home",
-    "/library",
-    "/notes",
-    "/explore",
-    "/groups",
-    "/communities",
-    "/buddies",
-    "/focus",
-    "/profile",
-    "/privacy",
-    "/terms",
+    '/home',
+    '/library',
+    '/notes',
+    '/explore',
+    '/groups',
+    '/communities',
+    '/buddies',
+    '/focus',
+    '/profile',
+    '/privacy',
+    '/terms',
   ];
   const inShell = shellRoutes.some(
     (route) => location.pathname === route || location.pathname.startsWith(`${route}/`),
@@ -124,14 +124,14 @@ function App() {
    */
   // Not for the admin panel: that is a different job, done by someone at work,
   // and a reader's splash screen in front of it is only a delay.
-  const isAdmin = location.pathname.startsWith("/admin");
+  const isAdmin = location.pathname.startsWith('/admin');
   /*
     Nor for the landing page. That splash exists to make the web app feel like
     the phone app; in front of a marketing page it is 1.4 seconds of brand
     animation standing between a stranger and the reason to care, which is the
     one place on the whole site where a delay costs the most.
   */
-  const isLanding = location.pathname === "/";
+  const isLanding = location.pathname === '/';
   const [booting, setBooting] = useState(!isAdmin && !isLanding);
 
   useEffect(() => {
@@ -146,13 +146,13 @@ function App() {
   useEffect(() => {
     // Celebration is triggered when leaving ViewPdf (set in sessionStorage).
     // Show it on the next screen (Home/Library/etc), but never on the reader route itself.
-    if (location.pathname.startsWith("/viewpdf")) return;
+    if (location.pathname.startsWith('/viewpdf')) return;
 
     try {
-      const raw = sessionStorage.getItem("rh_goalCelebration");
+      const raw = sessionStorage.getItem('rh_goalCelebration');
       if (!raw) return;
 
-      sessionStorage.removeItem("rh_goalCelebration");
+      sessionStorage.removeItem('rh_goalCelebration');
 
       const payload = JSON.parse(raw);
       const at = Number(payload?.at || 0);
@@ -160,7 +160,7 @@ function App() {
 
       setShowGoalCelebration(true);
     } catch {
-      sessionStorage.removeItem("rh_goalCelebration");
+      sessionStorage.removeItem('rh_goalCelebration');
     }
   }, [location.pathname]);
 
@@ -174,7 +174,7 @@ function App() {
   */
   const routes = (
     <Suspense fallback={<div className="min-h-dvh bg-page" aria-busy="true" />}>
-    <Routes>
+      <Routes>
         <Route path="/home" element={<Home />} />
         <Route path="/library" element={<Library />} />
         <Route path="/notes" element={<Notes />} />
@@ -218,9 +218,11 @@ function App() {
         <Route path="/admin/dashboard" element={<Dashboard />} />
         <Route path="/admin/readers" element={<Readers />} />
         <Route path="/admin/books" element={<Books />} />
+        <Route path="/admin/billing" element={<Billing />} />
+        <Route path="/admin/audit" element={<Audit />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin/accept-invite" element={<AdminAcceptInvite />} />
-    </Routes>
+      </Routes>
     </Suspense>
   );
 
@@ -233,6 +235,10 @@ function App() {
         durationMs={2000}
         onDone={() => setShowGoalCelebration(false)}
       />
+
+      {/* Outside the admin panel: that is a workplace tool used by people who
+          already know, and a notice there is just something else to dismiss. */}
+      {!isAdmin && <CookieConsent />}
 
       {inShell ? (
         <AppShell>
