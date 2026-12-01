@@ -120,6 +120,22 @@ export const adminApi = {
       return data;
     },
 
+    /**
+     * Who is subscribed, not just how many.
+     *
+     * Paged on the server: this grows with the business, and a screen that
+     * asks for every subscription stops loading on the day it matters most.
+     */
+    async subscriptions(params) {
+      const { data } = await axiosConfig.get(apiEndpoints.ADMIN_BILLING_SUBSCRIPTIONS, { params });
+      return {
+        rows: Array.isArray(data?.data) ? data.data : [],
+        page: data?.page ?? 1,
+        total: data?.total ?? 0,
+        totalPages: data?.totalPages ?? 1,
+      };
+    },
+
     async features() {
       const { data } = await axiosConfig.get(apiEndpoints.ADMIN_BILLING_FEATURES);
       return Array.isArray(data) ? data : [];
