@@ -2,15 +2,24 @@
  * The questions, and real answers to them.
  *
  * Written from what ReadHub actually does today rather than from what a
- * marketing page would like to be able to say. Two of them are deliberately
- * careful. The pricing answer says "some advanced options may require a paid
- * plan" rather than naming a free tier or claiming everything is free. Both
- * would be wrong half the time: every feature currently ships ungated, so
- * "everything is free" is true today and false the moment an administrator
- * flips a switch -- and the page must not need a redeploy at exactly that
- * moment. The mobile answer does not claim an app in a store nobody can
- * download from yet. A landing page that oversells is a support ticket with
- * extra steps.
+ * marketing page would like to be able to say. Three of them are deliberately
+ * careful.
+ *
+ * The pricing answer describes *allowances*, not a feature list. Plans carry
+ * a number per feature now -- how many buddies, how many groups -- so "some
+ * advanced options may require a paid plan" described a product we no longer
+ * have: it implies a feature you either get or do not, when the real shape is
+ * a limit that a plan raises. It says "may" throughout because every feature
+ * currently ships ungated, so anything stated as fact would be wrong half the
+ * time, and the page must not need a redeploy at the exact moment an
+ * administrator flips a switch.
+ *
+ * The lapse answer exists because that is the question people actually ask
+ * before paying, and because the honest answer is reassuring: nothing is
+ * deleted, and anything held comes back on renewal.
+ *
+ * The mobile answer does not claim an app in a store nobody can download from
+ * yet. A landing page that oversells is a support ticket with extra steps.
  */
 export const FAQS = [
   {
@@ -23,7 +32,7 @@ export const FAQS = [
   },
   {
     q: 'Is ReadHub Study free?',
-    a: 'Yes. Creating an account is free, and everything you need to build a reading habit — your library, progress tracking, communities and Reading Buddy — is free to use. Some advanced options may require a paid plan; where one does, you will see that clearly before you need it. We will not quietly take away something you already rely on.',
+    a: 'Yes. Creating an account is free, and the core of ReadHub — your library, progress tracking, reading goals and communities — is free to use. Some features may carry a limit on a free account, such as how many people you read alongside at once, and a paid plan raises it. Where a limit applies you will see the number before you reach it, not after. We will not quietly take away something you already rely on.',
   },
   {
     q: 'How do I discover books?',
@@ -34,7 +43,7 @@ export const FAQS = [
     a: 'Communities are spaces readers join around a shared interest, a course, or a campus. Inside one you can start reading groups around a particular book, discuss what you are reading, and keep going together. Community owners can set rules, invite members, and appoint moderators and admins to help run the space.',
   },
   {
-    q: 'How does Ready Buddy work?',
+    q: 'How does Reading Buddy work?',
     a: 'You tell us a little about how you read, and we suggest a compatible partner. Once you both accept, you get a private space: one book you are reading together, a progress bar each, and a thread to talk in. The two bars sit side by side and are never framed as ahead or behind, because the point is encouragement rather than competition.',
   },
   {
@@ -48,6 +57,10 @@ export const FAQS = [
   {
     q: 'How do I join the ReadHub Learning Community?',
     a: 'Create an account, open Community, and either join one that is already running or start your own. Some communities are open to anyone, and some use an invite link the owner shares, so you may need that link from whoever runs the space.',
+  },
+  {
+    q: 'What happens if I stop paying?',
+    a: 'Your account goes back to the free allowance and nothing you made is deleted. If you are over a free limit — more reading groups than a free community allows, say — the extra ones stay exactly where they are but cannot be opened until you renew. Renewing brings all of them back untouched. Choosing a smaller plan on purpose is different: there you keep everything you can already reach, and simply cannot add more until you are back under the limit.',
   },
   {
     q: 'How can I contact the ReadHub team?',
