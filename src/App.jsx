@@ -51,6 +51,7 @@ const Readers = lazy(() => import('./Pages/Admin/Readers'));
 const Books = lazy(() => import('./Pages/Admin/Books'));
 const Billing = lazy(() => import('./Pages/Admin/Billing'));
 const Audit = lazy(() => import('./Pages/Admin/Audit'));
+const Subscriptions = lazy(() => import('./Pages/Admin/Subscriptions'));
 const AdminLogin = lazy(() => import('./Pages/Admin/AdminLogin'));
 const AdminAcceptInvite = lazy(() => import('./Pages/Admin/AdminAcceptInvite'));
 
@@ -220,6 +221,7 @@ function App() {
         <Route path="/admin/books" element={<Books />} />
         <Route path="/admin/billing" element={<Billing />} />
         <Route path="/admin/audit" element={<Audit />} />
+        <Route path="/admin/subscriptions" element={<Subscriptions />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin/accept-invite" element={<AdminAcceptInvite />} />
       </Routes>
