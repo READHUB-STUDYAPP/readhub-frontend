@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FiAlertTriangle, FiPlus, FiRefreshCw } from 'react-icons/fi';
+import { FiAlertTriangle, FiPause, FiPlay, FiPlus, FiRefreshCw } from 'react-icons/fi';
 
 import AdminShell from '../../Components/AdminShell';
 import { AdminTable } from '../../Components/AdminTable';
@@ -47,18 +47,21 @@ export default function Billing() {
   const [composing, setComposing] = useState(false);
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState('');
+  const [payments, setPayments] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [nextOverview, nextPlans, nextFeatures] = await Promise.all([
+      const [nextOverview, nextPlans, nextFeatures, nextSwitch] = await Promise.all([
         adminApi.billing.overview(),
         adminApi.billing.plans(),
         adminApi.billing.features(),
+        adminApi.paymentsSwitch.get(),
       ]);
       setOverview(nextOverview);
       setPlans(nextPlans);
       setFeatures(nextFeatures);
+      setPayments(nextSwitch);
       setError('');
     } catch (err) {
       setError(err?.response?.data?.message || 'Could not load billing.');
@@ -76,6 +79,48 @@ export default function Billing() {
     // Long enough to read, short enough that it is gone before it becomes part
     // of the furniture.
     setTimeout(() => setNotice(''), 6000);
+  };
+
+  const togglePayments = async () => {
+    const turningOff = payments?.on !== false;
+
+    if (turningOff) {
+      const reason = window.prompt(
+        [
+          'Pause payments for everyone?',
+          '',
+          'New checkouts stop immediately. Renewals already running at Flutterwave',
+          'continue, anything paid moments ago still settles, and people can still',
+          'cancel.',
+          '',
+          'Why are you pausing? (shown to anyone who tries to pay)',
+        ].join(String.fromCharCode(10)),
+        'Payments are paused while we check something.',
+      );
+      // Cancel means cancel. An empty box is a reason of its own, though.
+      if (reason === null) return;
+
+      setBusy('switch');
+      try {
+        setPayments(await adminApi.paymentsSwitch.set(false, reason));
+        say('Payments are paused. New checkouts are refused.');
+      } catch (err) {
+        setError(err?.response?.data?.message || 'Could not pause payments.');
+      } finally {
+        setBusy('');
+      }
+      return;
+    }
+
+    setBusy('switch');
+    try {
+      setPayments(await adminApi.paymentsSwitch.set(true));
+      say('Payments are running again.');
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Could not resume payments.');
+    } finally {
+      setBusy('');
+    }
   };
 
   const runReconcile = async () => {
@@ -133,25 +178,68 @@ export default function Billing() {
     <AdminShell
       title="Billing"
       actions={
-        <button
-          type="button"
-          onClick={runReconcile}
-          disabled={busy === 'reconcile'}
-          className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-line px-4 text-label_Large text-ink-soft transition-colors hover:text-ink disabled:opacity-50"
-        >
-          <FiRefreshCw
-            size={16}
-            aria-hidden="true"
-            className={busy === 'reconcile' ? 'animate-spin' : undefined}
-          />
-          <span className="hidden sm:inline">Check payments now</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {payments?.on !== false && (
+            <button
+              type="button"
+              onClick={togglePayments}
+              disabled={busy === 'switch'}
+              className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-danger/40 px-4 text-label_Large font-semibold text-danger transition-colors hover:bg-danger/10 disabled:opacity-50"
+            >
+              <FiPause size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Pause payments</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={runReconcile}
+            disabled={busy === 'reconcile'}
+            className="flex h-10 shrink-0 items-center gap-2 rounded-full border border-line px-4 text-label_Large text-ink-soft transition-colors hover:text-ink disabled:opacity-50"
+          >
+            <FiRefreshCw
+              size={16}
+              aria-hidden="true"
+              className={busy === 'reconcile' ? 'animate-spin' : undefined}
+            />
+            <span className="hidden sm:inline">Check payments now</span>
+          </button>
+        </div>
       }
     >
       <div className="flex flex-col gap-6">
         <p className="text-body_Medium text-ink-soft">
           Set what ReadHub charges for, and what a plan is needed for.
         </p>
+
+        {/*
+          Loudest thing on the screen while it is off.
+
+          Somebody who paused payments at 2am should not be able to forget,
+          and somebody arriving later should not have to go looking for why
+          nothing is selling.
+        */}
+        {payments?.on === false && (
+          <div className="flex flex-col gap-3 rounded-xl border border-danger/40 bg-danger/10 p-4 sm:flex-row sm:items-center">
+            <FiPause size={20} className="shrink-0 text-danger" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-body_Medium font-bold text-danger">Payments are paused</p>
+              <p className="text-body_Small text-ink-soft">
+                New checkouts are being refused.
+                {payments.message ? ` Buyers are told: “${payments.message}”` : ''} Existing
+                subscriptions keep renewing and anyone can still cancel.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={togglePayments}
+              disabled={busy === 'switch'}
+              className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-success px-4 text-label_Large font-semibold text-white disabled:opacity-60"
+            >
+              <FiPlay size={15} aria-hidden="true" /> Resume payments
+            </button>
+          </div>
+        )}
 
         {error && (
           <p className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-body_Medium text-danger">
@@ -338,45 +426,114 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-line bg-surface">
-        <AdminTable columns={PLAN_COLUMNS}>
-          {plans.map((plan) => (
-            <tr key={plan._id} className="border-t border-line">
-              <td className="px-4 py-3">
-                <div className="flex flex-col">
-                  <span className="font-semibold text-ink">{plan.name}</span>
-                  {plan.description && (
-                    <span className="text-label_Small text-ink-soft">{plan.description}</span>
-                  )}
-                </div>
-              </td>
+          <AdminTable columns={PLAN_COLUMNS}>
+            {plans.map((plan) => (
+              <tr key={plan._id} className="border-t border-line">
+                <td className="px-4 py-3">
+                  <div className="flex flex-col">
+                    <span className="font-semibold text-ink">{plan.name}</span>
+                    {plan.description && (
+                      <span className="text-label_Small text-ink-soft">{plan.description}</span>
+                    )}
+                  </div>
+                </td>
 
-              <td className="px-4 py-3 capitalize text-ink-soft">{plan.audience}</td>
+                <td className="px-4 py-3 capitalize text-ink-soft">{plan.audience}</td>
 
-              <td className="whitespace-nowrap px-4 py-3 tabular-nums text-ink">
-                {formatMoney(plan.amountMinor, plan.currency)}
-                <span className="text-label_Small text-ink-faint">
-                  {' '}
-                  / {String(plan.interval).replace('ly', '')}
-                </span>
-              </td>
+                <td className="whitespace-nowrap px-4 py-3 tabular-nums text-ink">
+                  {formatMoney(plan.amountMinor, plan.currency)}
+                  <span className="text-label_Small text-ink-faint">
+                    {' '}
+                    / {String(plan.interval).replace('ly', '')}
+                  </span>
+                </td>
 
-              <td className="px-4 py-3 tabular-nums text-ink-soft">
-                {plan.features?.length ?? 0}
-              </td>
+                <td className="px-4 py-3 tabular-nums text-ink-soft">
+                  {plan.features?.length ?? 0}
+                </td>
 
-              <td className="px-4 py-3 tabular-nums text-ink-soft">{plan.subscribers ?? 0}</td>
+                <td className="px-4 py-3 tabular-nums text-ink-soft">{plan.subscribers ?? 0}</td>
 
-              <td className="px-4 py-3">
-                <PlanStatus plan={plan} />
-              </td>
+                <td className="px-4 py-3">
+                  <PlanStatus plan={plan} />
+                </td>
 
-              <td className="px-4 py-3">
-                <div className="flex justify-end gap-3 text-label_Small">
-                  {/*
+                <td className="px-4 py-3">
+                  <div className="flex justify-end gap-3 text-label_Small">
+                    {/*
                     A plan with no Flutterwave id was saved here but never made
                     there. It is invisible to buyers until this succeeds, which
                     is the safe half of the failure to be left in.
                   */}
+                    {!plan.flwPlanId && (
+                      <button
+                        type="button"
+                        onClick={() => onRetry(plan)}
+                        disabled={busy === plan._id}
+                        className="font-semibold text-brand disabled:opacity-50"
+                      >
+                        Retry setup
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onEdit(plan)}
+                      className="text-ink-soft transition-colors hover:text-ink"
+                    >
+                      Edit
+                    </button>
+
+                    {plan.active && (
+                      <button
+                        type="button"
+                        onClick={() => onArchive(plan)}
+                        disabled={busy === plan._id}
+                        className="text-danger disabled:opacity-50"
+                      >
+                        Archive
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </AdminTable>
+
+          {/*
+          The same rows as cards below the table's breakpoint.
+
+          AdminTable is desktop-only by design -- seven columns of plan detail
+          cannot be read on a phone -- so the actions have to exist here too, or
+          a plan that failed its Flutterwave setup could not be retried from the
+          device the admin happens to have.
+        */}
+          <ul className="flex flex-col divide-y divide-line lg:hidden">
+            {plans.map((plan) => (
+              <li key={plan._id} className="flex flex-col gap-2 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate text-label_Large font-semibold text-ink">
+                      {plan.name}
+                    </span>
+                    <span className="text-label_Medium text-ink-faint">
+                      {formatMoney(plan.amountMinor, plan.currency)} / {plan.interval} ·{' '}
+                      {plan.audience}s
+                    </span>
+                    <span className="text-label_Medium text-ink-faint">
+                      {`${plan.features?.length ?? 0} ${
+                        plan.features?.length === 1 ? 'feature' : 'features'
+                      }`}
+                      {` · ${plan.subscribers ?? 0} ${
+                        plan.subscribers === 1 ? 'subscriber' : 'subscribers'
+                      }`}
+                    </span>
+                  </div>
+
+                  <PlanStatus plan={plan} />
+                </div>
+
+                <div className="flex gap-4 text-label_Medium">
                   {!plan.flwPlanId && (
                     <button
                       type="button"
@@ -407,78 +564,9 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                     </button>
                   )}
                 </div>
-              </td>
-            </tr>
-          ))}
-        </AdminTable>
-
-        {/*
-          The same rows as cards below the table's breakpoint.
-
-          AdminTable is desktop-only by design -- seven columns of plan detail
-          cannot be read on a phone -- so the actions have to exist here too, or
-          a plan that failed its Flutterwave setup could not be retried from the
-          device the admin happens to have.
-        */}
-        <ul className="flex flex-col divide-y divide-line lg:hidden">
-          {plans.map((plan) => (
-            <li key={plan._id} className="flex flex-col gap-2 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 flex-col">
-                  <span className="truncate text-label_Large font-semibold text-ink">
-                    {plan.name}
-                  </span>
-                  <span className="text-label_Medium text-ink-faint">
-                    {formatMoney(plan.amountMinor, plan.currency)} / {plan.interval} ·{' '}
-                    {plan.audience}s
-                  </span>
-                  <span className="text-label_Medium text-ink-faint">
-                    {`${plan.features?.length ?? 0} ${
-                      plan.features?.length === 1 ? 'feature' : 'features'
-                    }`}
-                    {` · ${plan.subscribers ?? 0} ${
-                      plan.subscribers === 1 ? 'subscriber' : 'subscribers'
-                    }`}
-                  </span>
-                </div>
-
-                <PlanStatus plan={plan} />
-              </div>
-
-              <div className="flex gap-4 text-label_Medium">
-                {!plan.flwPlanId && (
-                  <button
-                    type="button"
-                    onClick={() => onRetry(plan)}
-                    disabled={busy === plan._id}
-                    className="font-semibold text-brand disabled:opacity-50"
-                  >
-                    Retry setup
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => onEdit(plan)}
-                  className="text-ink-soft transition-colors hover:text-ink"
-                >
-                  Edit
-                </button>
-
-                {plan.active && (
-                  <button
-                    type="button"
-                    onClick={() => onArchive(plan)}
-                    disabled={busy === plan._id}
-                    className="text-danger disabled:opacity-50"
-                  >
-                    Archive
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </section>
@@ -541,7 +629,10 @@ function PlanForm({ plan, onClose, onSaved }) {
   const [problem, setProblem] = useState('');
 
   useEffect(() => {
-    adminApi.billing.features().then(setCatalogue).catch(() => setCatalogue([]));
+    adminApi.billing
+      .features()
+      .then(setCatalogue)
+      .catch(() => setCatalogue([]));
   }, []);
 
   const toggle = (key) =>

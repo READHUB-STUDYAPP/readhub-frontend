@@ -24,6 +24,7 @@ export const apiEndpoints = {
     ADMIN_AUDIT: "admin/audit",
     ADMIN_AUDIT_FILTERS: "admin/audit/filters",
     ADMIN_AUDIT_SUMMARY: "admin/audit/summary",
+    ADMIN_BILLING_SWITCH: "admin/billing/switch",
     REGISTER: "auth/register",
     REFRESH_TOKEN: "auth/refresh",
     LOGOUT: "auth/logout",

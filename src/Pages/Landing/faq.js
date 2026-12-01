@@ -3,10 +3,14 @@
  *
  * Written from what ReadHub actually does today rather than from what a
  * marketing page would like to be able to say. Two of them are deliberately
- * careful: the pricing answer does not promise that today's free features stay
- * free forever, and the mobile answer does not claim an app in a store that
- * nobody can download yet. A landing page that oversells is a support ticket
- * with extra steps.
+ * careful. The pricing answer says "some advanced options may require a paid
+ * plan" rather than naming a free tier or claiming everything is free. Both
+ * would be wrong half the time: every feature currently ships ungated, so
+ * "everything is free" is true today and false the moment an administrator
+ * flips a switch -- and the page must not need a redeploy at exactly that
+ * moment. The mobile answer does not claim an app in a store nobody can
+ * download from yet. A landing page that oversells is a support ticket with
+ * extra steps.
  */
 export const FAQS = [
   {
@@ -19,7 +23,7 @@ export const FAQS = [
   },
   {
     q: 'Is ReadHub Study free?',
-    a: 'Yes. Creating an account is free, and every feature in ReadHub today is available to everyone at no cost. If we ever introduce a paid plan we will say so clearly and well in advance, and we will not quietly take away something you already rely on.',
+    a: 'Yes. Creating an account is free, and everything you need to build a reading habit — your library, progress tracking, communities and Reading Buddy — is free to use. Some advanced options may require a paid plan; where one does, you will see that clearly before you need it. We will not quietly take away something you already rely on.',
   },
   {
     q: 'How do I discover books?',

@@ -45,9 +45,14 @@ export const adminApi = {
     return Array.isArray(data?.invites) ? data.invites : [];
   },
 
-  /** Invites someone to become an admin. */
-  async invite(email) {
-    const { data } = await axiosConfig.post(apiEndpoints.ADMIN_INVITE, { email });
+  /**
+   * Invites someone to become an admin, at a chosen role.
+   *
+   * Defaults to manager rather than owner. Getting this wrong generously
+   * hands somebody the ability to invite more admins and pause payments.
+   */
+  async invite(email, adminRole = 'manager') {
+    const { data } = await axiosConfig.post(apiEndpoints.ADMIN_INVITE, { email, adminRole });
     return data;
   },
 
@@ -130,6 +135,29 @@ export const adminApi = {
   },
 
   /**
+   * The payments kill switch.
+   *
+   * Stops new checkouts only. Renewals already enrolled at the provider
+   * continue, reconciliation keeps settling what was taken moments earlier,
+   * and cancelling stays available -- the one thing worse than being unable
+   * to pay is being unable to stop paying.
+   */
+  paymentsSwitch: {
+    async get() {
+      const { data } = await axiosConfig.get(apiEndpoints.ADMIN_BILLING_SWITCH);
+      return { on: data?.on !== false, message: data?.message };
+    },
+
+    async set(on, message) {
+      const { data } = await axiosConfig.patch(apiEndpoints.ADMIN_BILLING_SWITCH, {
+        acceptingPayments: Boolean(on),
+        message: message?.trim() || undefined,
+      });
+      return { on: data?.on !== false, message: data?.message };
+    },
+  },
+
+  /**
    * The audit trail.
    *
    * Read-only, and there is nothing here to change that. No update call, no
@@ -207,7 +235,10 @@ export function toMinorUnits(major, currency = 'NGN') {
   return Math.round(value * per);
 }
 
-async function page(endpoint, { page = 1, limit = 20, search = '', status = 'all', sort = 'newest' } = {}) {
+async function page(
+  endpoint,
+  { page = 1, limit = 20, search = '', status = 'all', sort = 'newest' } = {},
+) {
   const { data } = await axiosConfig.get(endpoint, {
     params: { page, limit, search, status, sort },
   });
