@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   FiBarChart2,
   FiCreditCard,
+  FiRepeat,
   FiShield,
   FiGrid,
   FiLogOut,
@@ -21,6 +22,7 @@ const NAV = [
   { to: '/admin/readers', label: 'Readers', Icon: FiUsers },
   { to: '/admin/books', label: 'Books', Icon: FiBarChart2 },
   { to: '/admin/billing', label: 'Billing', Icon: FiCreditCard },
+  { to: '/admin/subscriptions', label: 'Subscriptions', Icon: FiRepeat },
   { to: '/admin/audit', label: 'Audit log', Icon: FiShield },
 ];
 
@@ -47,7 +49,10 @@ export default function AdminShell({ title, children, actions }) {
   useEffect(() => {
     // Also the gate: `me` is what says this account is really an admin, and a
     // 401 or 403 sends them to the sign-in page via the axios interceptor.
-    adminApi.me().then(setAdmin).catch(() => setAdmin(null));
+    adminApi
+      .me()
+      .then(setAdmin)
+      .catch(() => setAdmin(null));
   }, []);
 
   const onLogout = async () => {

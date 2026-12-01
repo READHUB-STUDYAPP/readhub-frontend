@@ -441,15 +441,23 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                 <td className="px-4 py-3 capitalize text-ink-soft">{plan.audience}</td>
 
                 <td className="whitespace-nowrap px-4 py-3 tabular-nums text-ink">
-                  {formatMoney(plan.amountMinor, plan.currency)}
-                  <span className="text-label_Small text-ink-faint">
-                    {' '}
-                    / {String(plan.interval).replace('ly', '')}
-                  </span>
+                  {plan.kind === 'free' ? (
+                    // "NGN 0.00 / month" is technically true and reads as a
+                    // mistake. The free tier has no price, not a price of zero.
+                    <span className="text-ink-soft">Free</span>
+                  ) : (
+                    <>
+                      {formatMoney(plan.amountMinor, plan.currency)}
+                      <span className="text-label_Small text-ink-faint">
+                        {' '}
+                        / {String(plan.interval).replace('ly', '')}
+                      </span>
+                    </>
+                  )}
                 </td>
 
                 <td className="px-4 py-3 tabular-nums text-ink-soft">
-                  {plan.features?.length ?? 0}
+                  {plan.entitlements?.length ?? 0}
                 </td>
 
                 <td className="px-4 py-3 tabular-nums text-ink-soft">{plan.subscribers ?? 0}</td>
@@ -465,7 +473,7 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                     there. It is invisible to buyers until this succeeds, which
                     is the safe half of the failure to be left in.
                   */}
-                    {!plan.flwPlanId && (
+                    {!plan.flwPlanId && plan.kind !== 'free' && (
                       <button
                         type="button"
                         onClick={() => onRetry(plan)}
@@ -484,7 +492,7 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                       Edit
                     </button>
 
-                    {plan.active && (
+                    {plan.active && plan.kind !== 'free' && (
                       <button
                         type="button"
                         onClick={() => onArchive(plan)}
@@ -517,12 +525,13 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                       {plan.name}
                     </span>
                     <span className="text-label_Medium text-ink-faint">
-                      {formatMoney(plan.amountMinor, plan.currency)} / {plan.interval} ·{' '}
-                      {plan.audience}s
+                      {plan.kind === 'free'
+                        ? `Free · ${plan.audience}s`
+                        : `${formatMoney(plan.amountMinor, plan.currency)} / ${plan.interval} · ${plan.audience}s`}
                     </span>
                     <span className="text-label_Medium text-ink-faint">
-                      {`${plan.features?.length ?? 0} ${
-                        plan.features?.length === 1 ? 'feature' : 'features'
+                      {`${plan.entitlements?.length ?? 0} ${
+                        plan.entitlements?.length === 1 ? 'feature' : 'features'
                       }`}
                       {` · ${plan.subscribers ?? 0} ${
                         plan.subscribers === 1 ? 'subscriber' : 'subscribers'
@@ -534,7 +543,7 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                 </div>
 
                 <div className="flex gap-4 text-label_Medium">
-                  {!plan.flwPlanId && (
+                  {!plan.flwPlanId && plan.kind !== 'free' && (
                     <button
                       type="button"
                       onClick={() => onRetry(plan)}
@@ -553,7 +562,7 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                     Edit
                   </button>
 
-                  {plan.active && (
+                  {plan.active && plan.kind !== 'free' && (
                     <button
                       type="button"
                       onClick={() => onArchive(plan)}
@@ -581,6 +590,22 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
  * for one unless it is said plainly.
  */
 function PlanStatus({ plan }) {
+  /*
+    The free tier before anything else.
+
+    It has no Flutterwave id and never will, so without this it renders as a
+    red "Not set up" beside a Retry button that would try to register a plan
+    charging nothing, forever. A row that is working exactly as intended must
+    never be the loudest warning on the screen.
+  */
+  if (plan.kind === 'free') {
+    return (
+      <span className="inline-flex rounded-full bg-brand/15 px-3 py-1 text-label_Small font-semibold text-brand">
+        Free tier
+      </span>
+    );
+  }
+
   if (!plan.active) {
     return (
       <span className="inline-flex rounded-full bg-surface-variant px-3 py-1 text-label_Small font-semibold text-ink-faint">
@@ -622,7 +647,7 @@ function PlanForm({ plan, onClose, onSaved }) {
   const [interval, setInterval] = useState(plan?.interval ?? 'monthly');
   const [currency, setCurrency] = useState(plan?.currency ?? 'NGN');
   const [price, setPrice] = useState('');
-  const [features, setFeatures] = useState(plan?.features ?? []);
+  const [grants, setGrants] = useState(() => grantsOf(plan));
 
   const [catalogue, setCatalogue] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -636,15 +661,22 @@ function PlanForm({ plan, onClose, onSaved }) {
   }, []);
 
   const toggle = (key) =>
-    setFeatures((current) =>
-      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
-    );
+    setGrants((current) => ({
+      ...current,
+      [key]: { on: !current[key]?.on, limit: current[key]?.limit ?? '' },
+    }));
+
+  const setLimit = (key, limit) =>
+    setGrants((current) => ({ ...current, [key]: { on: true, limit } }));
 
   const submit = async (event) => {
     event.preventDefault();
     setProblem('');
 
     if (!name.trim()) return setProblem('Give the plan a name.');
+
+    const built = buildEntitlements(catalogue, grants);
+    if (built.problem) return setProblem(built.problem);
 
     setSaving(true);
     try {
@@ -662,14 +694,14 @@ function PlanForm({ plan, onClose, onSaved }) {
           interval,
           amountMinor,
           currency,
-          features,
+          entitlements: built.entitlements,
         });
         await onSaved(`${name.trim()} is on sale.`);
       } else {
         await adminApi.billing.updatePlan(plan._id, {
           name: name.trim(),
           description: description.trim(),
-          features,
+          entitlements: built.entitlements,
         });
         await onSaved(`${name.trim()} updated.`);
       }
@@ -779,34 +811,27 @@ function PlanForm({ plan, onClose, onSaved }) {
           </>
         ) : (
           <p className="rounded-lg bg-surface-variant p-3 text-body_Small text-ink-soft">
-            {formatMoney(plan.amountMinor, plan.currency)} / {plan.interval}, sold to{' '}
-            {plan.audience}s. A price cannot be changed on a plan people are already paying —
-            archive it and make a new one.
+            {plan.kind === 'free'
+              ? `What a ${plan.audience} gets without paying. Change these limits and every free account feels it immediately — raising one is safe, lowering one takes something away from people who have it.`
+              : `${formatMoney(plan.amountMinor, plan.currency)} / ${plan.interval}, sold to ${plan.audience}s. A price cannot be changed on a plan people are already paying — archive it and make a new one.`}
           </p>
         )}
 
         <fieldset className="flex flex-col gap-2">
           <legend className="pb-1 text-label_Medium font-semibold text-ink">Includes</legend>
           <p className="pb-1 text-label_Small text-ink-soft">
-            A feature only needs this plan once it is gated below.
+            A feature only needs this plan once it is gated below. Leave a number blank for no
+            limit.
           </p>
 
           {catalogue.map((feature) => (
-            <label
+            <EntitlementRow
               key={feature.key}
-              className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3"
-            >
-              <input
-                type="checkbox"
-                checked={features.includes(feature.key)}
-                onChange={() => toggle(feature.key)}
-                className="mt-1 h-4 w-4 shrink-0 accent-[var(--brand-500)]"
-              />
-              <span className="flex min-w-0 flex-col">
-                <span className="text-body_Medium text-ink">{feature.label}</span>
-                <span className="text-label_Small text-ink-soft">{feature.description}</span>
-              </span>
-            </label>
+              feature={feature}
+              grant={grants[feature.key]}
+              onToggle={() => toggle(feature.key)}
+              onLimit={(value) => setLimit(feature.key, value)}
+            />
           ))}
         </fieldset>
 
@@ -844,6 +869,110 @@ function Field({ label, hint, children }) {
 
 /* ------------------------------------------------------------------ gating */
 
+/*
+  What a plan grants, as the form holds it.
+
+  Keyed by feature rather than kept as a list so a row can be toggled without
+  rebuilding the array, and so an empty string can mean "no limit" distinctly
+  from a zero the administrator actually typed. Those two have to stay apart:
+  one sells unlimited access and the other sells none.
+*/
+function grantsOf(plan) {
+  const map = {};
+
+  for (const row of plan?.entitlements ?? []) {
+    map[row.feature] = {
+      on: true,
+      limit: row.limit === null || row.limit === undefined ? '' : String(row.limit),
+    };
+  }
+
+  // Plans made before limits existed carry a flat list, and including a
+  // feature then meant no ceiling. Read them the same way the server does.
+  for (const key of plan?.features ?? []) {
+    if (!map[key]) map[key] = { on: true, limit: '' };
+  }
+
+  return map;
+}
+
+/** Turns the form state into the payload, or says what is wrong with it. */
+function buildEntitlements(catalogue, grants) {
+  const entitlements = [];
+
+  for (const feature of catalogue) {
+    const grant = grants[feature.key];
+    if (!grant?.on) continue;
+
+    if (feature.kind === 'switch' || grant.limit === '') {
+      entitlements.push({ feature: feature.key, limit: null });
+      continue;
+    }
+
+    const limit = Number(grant.limit);
+    if (!Number.isInteger(limit) || limit < 0) {
+      return {
+        problem: `${feature.label} needs a whole number, or leave it blank for no limit.`,
+      };
+    }
+    entitlements.push({ feature: feature.key, limit });
+  }
+
+  return { entitlements };
+}
+
+/**
+ * One feature on a plan: whether it is included, and how much of it.
+ *
+ * The number only appears once the feature is switched on, because a limit on
+ * something the plan does not include is a question with no meaning -- and an
+ * input that accepts an answer nobody will read is worse than no input.
+ */
+function EntitlementRow({ feature, grant, onToggle, onLimit }) {
+  const on = Boolean(grant?.on);
+  const amount = feature.kind === 'amount';
+  const inputId = `limit-${feature.key}`;
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
+      <label className="flex cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={onToggle}
+          className="mt-1 h-4 w-4 shrink-0 accent-[var(--brand-500)]"
+        />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-body_Medium text-ink">{feature.label}</span>
+          <span className="text-label_Small text-ink-soft">{feature.description}</span>
+        </span>
+      </label>
+
+      {on && amount && (
+        <div className="flex flex-wrap items-center gap-2 pl-7">
+          <label htmlFor={inputId} className="sr-only">
+            {`How many ${feature.unit ?? ''} ${feature.label} includes`}
+          </label>
+          <input
+            id={inputId}
+            type="number"
+            min="0"
+            step="1"
+            inputMode="numeric"
+            value={grant?.limit ?? ''}
+            onChange={(event) => onLimit(event.target.value)}
+            placeholder="No limit"
+            className="h-10 w-28 min-w-0 rounded-lg border border-line bg-surface px-3 text-body_Medium tabular-nums text-ink outline-none focus:border-brand"
+          />
+          <span className="min-w-0 text-label_Small text-ink-soft">
+            {grant?.limit === '' ? 'No limit' : (feature.unit ?? '')}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * Which features need a plan.
  *
@@ -860,7 +989,9 @@ function Gating({ features, plans, loading, onChanged, onSay }) {
 
   const set = async (feature, gated) => {
     if (gated) {
-      const sellers = sellable.filter((plan) => (plan.features ?? []).includes(feature.key));
+      const sellers = sellable.filter((plan) =>
+        (plan.entitlements ?? []).some((row) => row.feature === feature.key),
+      );
       if (
         !window.confirm(
           `Everyone who has "${feature.label}" today will lose it unless they are on ${
