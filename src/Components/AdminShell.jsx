@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { FiBarChart2, FiGrid, FiLogOut, FiMenu, FiUsers, FiX } from 'react-icons/fi';
+import {
+  FiBarChart2,
+  FiCreditCard,
+  FiShield,
+  FiGrid,
+  FiLogOut,
+  FiMenu,
+  FiUsers,
+  FiX,
+} from 'react-icons/fi';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { ReadHubImages } from '../assets/asset';
@@ -11,12 +20,14 @@ const NAV = [
   { to: '/admin/dashboard', label: 'Dashboard', Icon: FiGrid },
   { to: '/admin/readers', label: 'Readers', Icon: FiUsers },
   { to: '/admin/books', label: 'Books', Icon: FiBarChart2 },
+  { to: '/admin/billing', label: 'Billing', Icon: FiCreditCard },
+  { to: '/admin/audit', label: 'Audit log', Icon: FiShield },
 ];
 
 /**
  * The frame every admin screen sits in.
  *
- * A blue rail down the left with the wordmark, the three destinations and the
+ * A blue rail down the left with the wordmark, the destinations and the
  * signed-in admin at the foot, exactly as the designs have it. The rail is
  * fixed on a desktop and slides in over the page below the large breakpoint,
  * because the designs are drawn at desktop width and a 256px column on a phone
