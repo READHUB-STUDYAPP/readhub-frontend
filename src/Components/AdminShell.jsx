@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { FiBarChart2, FiGrid, FiLogOut, FiMenu, FiUsers, FiX } from 'react-icons/fi';
+import {
+  FiBarChart2,
+  FiCreditCard,
+  FiRepeat,
+  FiShield,
+  FiGrid,
+  FiLogOut,
+  FiMenu,
+  FiUsers,
+  FiX,
+} from 'react-icons/fi';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { ReadHubImages } from '../assets/asset';
@@ -11,12 +21,15 @@ const NAV = [
   { to: '/admin/dashboard', label: 'Dashboard', Icon: FiGrid },
   { to: '/admin/readers', label: 'Readers', Icon: FiUsers },
   { to: '/admin/books', label: 'Books', Icon: FiBarChart2 },
+  { to: '/admin/billing', label: 'Billing', Icon: FiCreditCard },
+  { to: '/admin/subscriptions', label: 'Subscriptions', Icon: FiRepeat },
+  { to: '/admin/audit', label: 'Audit log', Icon: FiShield },
 ];
 
 /**
  * The frame every admin screen sits in.
  *
- * A blue rail down the left with the wordmark, the three destinations and the
+ * A blue rail down the left with the wordmark, the destinations and the
  * signed-in admin at the foot, exactly as the designs have it. The rail is
  * fixed on a desktop and slides in over the page below the large breakpoint,
  * because the designs are drawn at desktop width and a 256px column on a phone
@@ -36,7 +49,10 @@ export default function AdminShell({ title, children, actions }) {
   useEffect(() => {
     // Also the gate: `me` is what says this account is really an admin, and a
     // 401 or 403 sends them to the sign-in page via the axios interceptor.
-    adminApi.me().then(setAdmin).catch(() => setAdmin(null));
+    adminApi
+      .me()
+      .then(setAdmin)
+      .catch(() => setAdmin(null));
   }, []);
 
   const onLogout = async () => {
