@@ -337,12 +337,20 @@ const Home = () => {
         The list names only limits a reader's own plan actually lifts.
         Reading groups are weighed against the community, not the person, so
         a personal plan does nothing for them and promising it here would
-        have sold something this button cannot buy.
+        have sold something this button cannot buy. Communities a reader
+        *runs* are the other way round — `communities.create` is weighed
+        against the person — so that one belongs in the list.
+
+        Books kept offline used to be in this sentence and is not any more.
+        The web client has no offline library: the only thing it downloads is
+        a public-domain file straight to the reader's own disk, which nothing
+        counts and no plan limits. Naming it here sold a benefit that does not
+        exist on this platform.
       */}
       <UpgradeNudge
         variant="card"
         title="Room to grow"
-        message="Everything you read today stays free. A plan lifts the limits on reading buddies, books kept offline and your reading statistics."
+        message="Everything you read today stays free. A plan lifts the limits on reading buddies, the communities you run and your reading statistics."
         className="mx-[16px] mb-5"
       />
 

@@ -9,7 +9,9 @@ import {
   categoryLabel,
   communitiesApi,
 } from '../../services/communities';
+import UpgradeNudge from '../../Components/UpgradeNudge';
 import { authInputClass } from '../../Util/authStyles';
+import { readPaymentRequired } from '../../Util/upgradeSignal';
 
 /**
  * The communities screen: the reader's own above, everything else below.
@@ -91,21 +93,30 @@ export default function Communities() {
       </header>
 
       {/*
-        No upgrade nudge here, deliberately.
+        An offer here at last, because there is finally something on this page
+        a reader plan can buy.
 
-        The limits in communities belong to the community: the server weighs
+        This screen deliberately carried none for a long time, and the reason
+        still holds for most of what communities charge for: the server weighs
         `communities.unlimitedGroups` and `communities.customCover` against
         `{ subjectType: 'community' }`, and only an `audience: 'community'`
-        plan bought with `payerType: 'community'` lifts them. A nudge on this
-        screen would have been gated on whether the *reader* has a plan and
-        would have sent them to `/plans`, which lists reader plans and checks
-        out as `payerType: 'user'` — so an owner who followed it would have
-        paid for something that changes nothing about their community, and an
-        instance selling only community plans would never have shown it at
-        all. Selling a community plan needs a community-scoped checkout, which
-        does not exist on the client yet; until it does, the honest number of
-        offers on this page is zero.
+        plan bought with `payerType: 'community'` lifts them. A nudge selling
+        those would send an owner to `/plans`, which checks out as
+        `payerType: 'user'` — money spent on something that changes nothing
+        about their community. That is still why the community screen has no
+        nudge on it.
+
+        `communities.create` is the exception, and it is the one this page is
+        actually about: how many communities one *person* may run at once,
+        weighed against the person, lifted by a plan they buy for themselves.
+        So the copy names only that, and says the free half out loud — a
+        reader at their ceiling has not run out of communities, only of ones
+        they own.
       */}
+      <UpgradeNudge
+        message="A plan lets you run more than one community at a time. Joining other people's is always free."
+        className="-mt-4"
+      />
 
       {/* My Communities */}
       <section className="flex flex-col gap-4">
@@ -319,7 +330,18 @@ function CreateCommunity({ onClose, onCreated }) {
       toast.success('Community created.');
       onCreated(community);
     } catch (error) {
-      toast.error(error?.response?.data?.message || 'Could not create the community.');
+      /*
+        A refusal has already been answered.
+
+        `communities.create` comes back as a 402, the interceptor has already
+        published it, and the upgrade prompt is on screen in the server's own
+        words with the way out on it. A toast carrying the same sentence
+        underneath is the message twice over, and the half that cannot be
+        acted on. Everything else still gets its toast.
+      */
+      if (!readPaymentRequired(error)) {
+        toast.error(error?.response?.data?.message || 'Could not create the community.');
+      }
     } finally {
       setBusy(false);
     }

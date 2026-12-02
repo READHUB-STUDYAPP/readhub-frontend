@@ -428,6 +428,26 @@ function Groups({ communityId, role }) {
 
   if (loading) return <Skeleton rows={2} />;
 
+  /*
+    No upgrade nudge on this tab, and that is a decision rather than an
+    oversight.
+
+    `communities.unlimitedGroups` is the ceiling that bites here, and the
+    server weighs it against `{ subjectType: 'community' }` — it belongs to
+    this community, not to the moderator looking at it. `UpgradeNudge` sells
+    what `/plans` can sell, which is a reader plan bought with
+    `payerType: 'user'`, and no amount of that lifts a community's ceiling.
+    An offer here would take an owner's money and change nothing they came to
+    change, which is worse than no offer at all.
+
+    The refusal itself does still reach them: `groupsApi` goes through the
+    shared instance, so a 402 is published by the interceptor and the root
+    prompt says, in the server's own words, that this community has reached
+    its groups. That is the honest half — being told why, without being sold
+    a cure that is not one. A real offer here waits on a community-scoped
+    checkout, which the client does not have.
+  */
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">

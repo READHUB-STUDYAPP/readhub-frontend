@@ -1,9 +1,55 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { FiLock } from 'react-icons/fi'
 import { ReadHubImages } from '../../assets/asset'
 import { useNavigate } from 'react-router-dom'
 import axiosConfig from '../../Util/axiosConfig'
 import { apiEndpoints } from '../../Util/apiEndpoints'
 import { useFiles } from '../../Context/FileContext'
+import LockedStat from '../../Components/LockedStat'
+
+/*
+  Three of these badges are earned on figures the reader may not be shown.
+
+  `streak7`, `streak30` and `hours1000` are decided by `safeBestStreak` and
+  `totalHoursRead`, and both of those fall back to something harmless when
+  the server withholds them -- the current streak, and zero. Harmless for a
+  number on a tile, not harmless here: the fallbacks make a badge somebody
+  genuinely earned render as one they have not. The reader is told they have
+  never read a thousand hours, which is a statement about their life, made
+  up out of a missing field.
+
+  So a withheld badge reads as unknown rather than as unearned. Not shown as
+  earned either -- we do not know that it was, and inventing it in the
+  flattering direction is the same mistake pointing the other way.
+*/
+const WITHHELD_BADGES = ['streak7', 'streak30', 'hours1000']
+
+const achievementCardClass = (achieved, unknown = false) =>
+  `relative flex flex-col justify-center items-center gap-4 rounded-xl py-5 px-1 border transition-colors ${
+    unknown
+      ? 'bg-surface-variant border-dashed border-line'
+      : achieved
+        ? 'bg-yellow-50 border-yellow-200'
+        : 'bg-brand-wash border-transparent'
+  }`
+
+/*
+  One card, so the three that can be withheld are not three near-copies of
+  this reasoning. The lock is marked `aria-hidden` and the real explanation
+  goes in text a screen reader reads out, because a padlock glyph on its own
+  says "locked" to somebody who can see it and nothing at all to somebody
+  who cannot.
+*/
+const AchievementCard = ({ earned, unknown, icon, label }) => (
+  <div className={achievementCardClass(earned, unknown)} title={unknown ? `${label} — a plan shows whether you have earned this` : undefined}>
+    {unknown && (
+      <FiLock className='absolute right-2 top-2 text-ink-faint' size={12} aria-hidden='true' />
+    )}
+    <span className={unknown ? 'opacity-40' : undefined}><img src={icon} alt="" /></span>
+    <span className={unknown ? 'text-ink-faint' : undefined}>{label}</span>
+    {unknown && <span className='sr-only'>Needs a plan to show whether you have earned this</span>}
+  </div>
+)
 
 const Statistics = () => {
 
@@ -72,6 +118,18 @@ const Statistics = () => {
   const totalHoursRead = stats?.totalHoursRead ?? 0
   const currentStreak = stats?.currentStreak ?? 0
   const bestStreak = stats?.bestStreak ?? 0
+
+  /*
+    Which of these figures the reader is actually allowed to see.
+
+    The server omits the lifetime total and the best-ever streak when
+    `insights.advancedStatistics` is not theirs, and sets `advanced: false` to
+    say that is what happened. Only an explicit false locks anything: while
+    the request is still out, or if it failed, `stats` is null and the screen
+    stays as it was. Flashing a padlock over somebody's own reading history
+    because a request was slow would be the worse of the two mistakes.
+  */
+  const statsWithheld = stats?.advanced === false
   const completedBooks = completedFromLibrary
   const currentlyReading = readingFromLibrary
 
@@ -111,15 +169,11 @@ const Statistics = () => {
       books10: completedBooks >= 10,
       streak30: safeBestStreak >= 30,
       hours1000: Number.isFinite(hours) && hours >= 1000,
+      // Which of the above were decided on figures the reader was not shown.
+      unknown: statsWithheld ? WITHHELD_BADGES : [],
     }
-  }, [completedBooks, safeBestStreak, totalHoursRead, totalHighlights])
+  }, [completedBooks, safeBestStreak, totalHoursRead, totalHighlights, statsWithheld])
 
-  const achievementCardClass = (achieved) =>
-    `flex flex-col justify-center items-center gap-4 rounded-xl py-5 px-1 border transition-colors ${
-      achieved
-        ? 'bg-yellow-50 border-yellow-200'
-        : 'bg-brand-wash border-transparent'
-    }`
 
   return (
     <>
@@ -141,11 +195,15 @@ const Statistics = () => {
                 <span className='font-semibold text-xl'>{loading ? '...' : completedBooks}</span>
                 <span className='font-light'>Books Read</span>
             </div>
-            <div className='flex flex-col gap-3 bg-surface p-5 rounded-lg'>
-                <span><img src={ReadHubImages.timeIcon} alt=""  className='w-6 h-6'/></span>
-                <span className='font-semibold text-xl'>{loading ? '...' : `${totalHoursRead}h`}</span>
-                <span className='font-light'>Total Hours</span>
-            </div>
+            {statsWithheld ? (
+              <LockedStat label="Total Hours" />
+            ) : (
+              <div className='flex flex-col gap-3 bg-surface p-5 rounded-lg'>
+                  <span><img src={ReadHubImages.timeIcon} alt=""  className='w-6 h-6'/></span>
+                  <span className='font-semibold text-xl'>{loading ? '...' : `${totalHoursRead}h`}</span>
+                  <span className='font-light'>Total Hours</span>
+              </div>
+            )}
             <div className='flex flex-col gap-3 bg-surface p-5 rounded-lg'>
                 <span><img src={ReadHubImages.fireIcon} alt="" className='w-6 h-8' /></span>
                 <span className='font-semibold text-xl'>{loading ? '...' : currentStreak}</span>
@@ -239,17 +297,33 @@ const Statistics = () => {
                   <div className='h-full bg-blue-300 rounded-xl' style={{ width: `${readingPct}%` }} />
                 </div>
             </div>
+            {/*
+              Withheld, the bar has to go with the number.
+
+              `safeBestStreak` falls back to the current streak, so a bar
+              drawn from it would sit at 100% and tell the reader they are on
+              their best run ever — a claim invented from the absence of the
+              only figure that could support it.
+            */}
             <div className='flex flex-col gap-3 justify-start items-start w-full'>
-                <div className='flex flex-row w-full justify-between items-center'>
+                <div className='flex flex-row w-full justify-between items-center gap-3'>
                     <span className='text-ink-faint'>Best Streak</span>
-                    <span className='text-ink-faint'>{loading ? '...' : `${safeBestStreak} days`}</span>
+                    {statsWithheld ? (
+                      <span className='flex items-center gap-1.5 text-ink-faint text-sm'>
+                        <FiLock size={12} aria-hidden="true" /> Part of a plan
+                      </span>
+                    ) : (
+                      <span className='text-ink-faint'>{loading ? '...' : `${safeBestStreak} days`}</span>
+                    )}
                 </div>
-                <div className='h-3 rounded-xl bg-surface-variant w-full overflow-hidden'>
-                  <div
-                    className='h-full bg-brand rounded-xl transition-all duration-300'
-                    style={{ width: `${loading ? 0 : streakBarPct}%` }}
-                  />
-                </div>
+                {!statsWithheld && (
+                  <div className='h-3 rounded-xl bg-surface-variant w-full overflow-hidden'>
+                    <div
+                      className='h-full bg-brand rounded-xl transition-all duration-300'
+                      style={{ width: `${loading ? 0 : streakBarPct}%` }}
+                    />
+                  </div>
+                )}
             </div>
         </div>
 
@@ -260,30 +334,27 @@ const Statistics = () => {
             </div>
 
             <div className="cards  grid grid-cols-3 gap-2">
-                <div className={achievementCardClass(achievements.firstBook)}>
-                    <span><img src={ReadHubImages.bookAchievementIcon} alt="" /></span>
-                    <span>First Book</span>
-                </div>
-                <div className={achievementCardClass(achievements.streak7)}>
-                    <span><img src={ReadHubImages.fireStreakIcon} alt="" /></span>
-                    <span>7 Day Streak</span>
-                </div>
-                <div className={achievementCardClass(achievements.highlights100)}>
-                    <span><img src={ReadHubImages.starHighlightIcon} alt="" /></span>
-                    <span>100 Highlights</span>
-                </div>
-                <div className={achievementCardClass(achievements.books10)}>
-                    <span><img src={ReadHubImages.booksIcon} alt="" /></span>
-                    <span>10 Books</span>
-                </div>
-                <div className={achievementCardClass(achievements.streak30)}>
-                    <span><img src={ReadHubImages.streakTrophyIcon} alt="" /></span>
-                    <span>30 Day Streak</span>
-                </div>
-                <div className={achievementCardClass(achievements.hours1000)}>
-                    <span><img src={ReadHubImages.diamondIcon} alt="" /></span>
-                    <span>1000 Hours</span>
-                </div>
+                <AchievementCard earned={achievements.firstBook} icon={ReadHubImages.bookAchievementIcon} label="First Book" />
+                <AchievementCard
+                  earned={achievements.streak7}
+                  unknown={achievements.unknown.includes('streak7')}
+                  icon={ReadHubImages.fireStreakIcon}
+                  label="7 Day Streak"
+                />
+                <AchievementCard earned={achievements.highlights100} icon={ReadHubImages.starHighlightIcon} label="100 Highlights" />
+                <AchievementCard earned={achievements.books10} icon={ReadHubImages.booksIcon} label="10 Books" />
+                <AchievementCard
+                  earned={achievements.streak30}
+                  unknown={achievements.unknown.includes('streak30')}
+                  icon={ReadHubImages.streakTrophyIcon}
+                  label="30 Day Streak"
+                />
+                <AchievementCard
+                  earned={achievements.hours1000}
+                  unknown={achievements.unknown.includes('hours1000')}
+                  icon={ReadHubImages.diamondIcon}
+                  label="1000 Hours"
+                />
             </div>
         </div>
     </div>

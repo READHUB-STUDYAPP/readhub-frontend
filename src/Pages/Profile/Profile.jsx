@@ -7,6 +7,7 @@ import axiosConfig from '../../Util/axiosConfig';
 import { useFiles } from '../../Context/FileContext';
 import ThemeToggle from '../../Components/ThemeToggle';
 import Achievements from '../../Components/Achievements';
+import LockedStat from '../../Components/LockedStat';
 import PlanBadge from '../../Components/PlanBadge';
 
 const Profile = () => {
@@ -214,13 +215,23 @@ const Profile = () => {
                         <span className="font-semibold text-xl">{completedBooks}</span>
                         <span className="font-light">Books Read</span>
                     </div>
-                    <div className="flex flex-col gap-3 bg-surface p-5 rounded-lg">
-                        <span>
-                            <img src={ReadHubImages.timeIcon} alt="" className="w-6 h-6" />
-                        </span>
-                        <span className="font-semibold text-xl">{stats?.totalHoursRead ?? 0}h</span>
-                        <span className="font-light">Total Hours</span>
-                    </div>
+                    {/*
+                        The same figure as the Statistics screen, and the same
+                        reason it cannot simply be zeroed: the server omits a
+                        lifetime total it will not show, so `?? 0` here turned
+                        "we are not telling you" into "you have read nothing".
+                    */}
+                    {stats?.advanced === false ? (
+                        <LockedStat label="Total Hours" />
+                    ) : (
+                        <div className="flex flex-col gap-3 bg-surface p-5 rounded-lg">
+                            <span>
+                                <img src={ReadHubImages.timeIcon} alt="" className="w-6 h-6" />
+                            </span>
+                            <span className="font-semibold text-xl">{stats?.totalHoursRead ?? 0}h</span>
+                            <span className="font-light">Total Hours</span>
+                        </div>
+                    )}
                     <div className="flex flex-col gap-3 bg-surface p-5 rounded-lg">
                         <span>
                             <img src={ReadHubImages.fireIcon} alt="" className="w-6 h-8" />

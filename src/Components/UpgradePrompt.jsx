@@ -22,6 +22,7 @@ import { onUpgradeNeeded } from '../Util/upgradeSignal';
 const FEATURE_TITLES = {
   'buddies.extraActivePairs': 'More reading buddies',
   'buddies.advancedFilters': 'Advanced buddy matching',
+  'communities.create': 'More communities of your own',
   'communities.unlimitedGroups': 'More reading groups',
   'communities.customCover': 'A custom community cover',
   'reader.offlineDownloads': 'More offline books',
