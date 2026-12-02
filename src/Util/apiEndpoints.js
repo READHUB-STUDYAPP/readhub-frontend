@@ -26,6 +26,23 @@ export const apiEndpoints = {
   ADMIN_AUDIT_SUMMARY: 'admin/audit/summary',
   ADMIN_BILLING_SWITCH: 'admin/billing/switch',
   ADMIN_BILLING_SUBSCRIPTIONS: 'admin/billing/subscriptions',
+
+  /*
+    Billing, from the reader's side.
+
+    Separate from the ADMIN_BILLING_* block above and deliberately so: those
+    set prices and gating, these spend a reader's own money. Nothing here
+    needs an administrator, and nothing above should ever be called from a
+    reader-facing screen.
+  */
+  BILLING_PLANS: 'billing/plans',
+  BILLING_CHECKOUT: 'billing/checkout',
+  // Where the browser lands back from Flutterwave. The query string it
+  // arrives with is ignored; the server asks the provider what really
+  // happened, because anyone can open that URL with status=successful.
+  BILLING_CONFIRM: 'billing/confirm',
+  BILLING_ME: 'billing/me',
+  BILLING_CANCEL: 'billing/cancel',
   REGISTER: 'auth/register',
   REFRESH_TOKEN: 'auth/refresh',
   LOGOUT: 'auth/logout',

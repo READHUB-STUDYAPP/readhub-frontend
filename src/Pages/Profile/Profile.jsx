@@ -280,6 +280,27 @@ const Profile = () => {
                             />
                         </div>
                     </div>
+                    {/* The only route to the plans from here: without it there
+                        is no entry point to billing except hitting a 402, which
+                        somebody who has not yet met a limit never does. */}
+                    <div
+                        className="card bg-surface flex flex-row justify-between w-full items-center p-5"
+                        onClick={() => navigate('/plans')}
+                    >
+                        <div className="flex flex-row gap-2 items-center justify-start">
+                            <span>
+                                <img src={ReadHubImages.crown} alt="" className="h-6 w-6" />
+                            </span>
+                            <span className="text-ink">Plans</span>
+                        </div>
+                        <div>
+                            <img
+                                src={ReadHubImages.ForwardArrow}
+                                alt=""
+                                className="filter invert-75"
+                            />
+                        </div>
+                    </div>
                     <div
                         className="card bg-surface flex flex-row justify-between w-full items-center p-5"
                         onClick={() => navigate('/profile/statistics')}
