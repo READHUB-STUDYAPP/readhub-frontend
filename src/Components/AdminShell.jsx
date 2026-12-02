@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   FiBarChart2,
+  FiCheckSquare,
   FiCreditCard,
   FiRepeat,
   FiUserCheck,
@@ -22,6 +23,7 @@ const NAV = [
   { to: '/admin/dashboard', label: 'Dashboard', Icon: FiGrid },
   { to: '/admin/readers', label: 'Readers', Icon: FiUsers },
   { to: '/admin/books', label: 'Books', Icon: FiBarChart2 },
+  { to: '/admin/books-review', label: 'Book review', Icon: FiCheckSquare },
   { to: '/admin/billing', label: 'Billing', Icon: FiCreditCard },
   { to: '/admin/subscriptions', label: 'Subscriptions', Icon: FiRepeat },
   { to: '/admin/authors', label: 'Authors', Icon: FiUserCheck },
@@ -105,7 +107,14 @@ export default function AdminShell({ title, children, actions }) {
 
           <nav className="flex flex-col gap-1">
             {NAV.map((item) => {
-              const active = location.pathname.startsWith(item.to);
+              /*
+                A prefix match marks two entries at once: '/admin/books-review'
+                starts with '/admin/books', so both lit up and both claimed
+                aria-current="page", which a screen reader reads out as two
+                current pages in one nav. The separator has to be there.
+              */
+              const active =
+                location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
 
               return (
                 <Link

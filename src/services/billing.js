@@ -11,16 +11,39 @@ import axiosConfig from '../Util/axiosConfig';
  */
 
 /**
+ * A number we can actually believe, or null.
+ *
+ * `Number()` reads null, '' and [] all as 0, so a bare `Number.isFinite`
+ * check turns a field the JSON never carried into the figure zero. An amount
+ * and a commission rate both have to be able to say "we do not know" instead,
+ * so the type is checked before the value is.
+ */
+function readNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/**
  * Money, written the way a Nigerian reader expects to see it.
  *
  * Returns null when there is no readable amount, rather than falling back to
  * zero. `Number(undefined) || 0` would advertise an unpriced plan as free,
  * next to a working Choose button -- the caller must be able to tell "this
  * costs nothing" from "we do not know what this costs".
+ *
+ * `null` is unreadable, not zero. It is how JSON carries a missing numeric
+ * field, and the guard here used to be `Number.isFinite(Number(amountMinor))`,
+ * which let it through as ₦0 -- on the book review screen that rendered a
+ * priceless listing as a deliberate-looking free book, and a reviewer approved
+ * somebody's earnings away.
  */
 export function formatMoney(amountMinor, currency = 'NGN') {
-  const minor = Number(amountMinor);
-  if (!Number.isFinite(minor)) return null;
+  const minor = readNumber(amountMinor);
+  if (minor === null) return null;
 
   const major = minor / 100;
   try {
@@ -35,6 +58,21 @@ export function formatMoney(amountMinor, currency = 'NGN') {
     // An unknown currency code should not blank the price.
     return `${currency} ${major.toLocaleString()}`;
   }
+}
+
+/**
+ * Basis points as the percentage a person reads, or null when there is no
+ * rate to show.
+ *
+ * A label and nothing else: commission is carried as an integer of basis
+ * points and no amount is ever worked out from this. Null for an absent rate
+ * for the same reason `formatMoney` returns it -- "ReadHub commission (0%)"
+ * printed beside a commission amount tells an author they keep every naira of
+ * every sale, which is a promise nobody on the server made.
+ */
+export function bpsToPercent(bps) {
+  const value = readNumber(bps);
+  return value === null ? null : value / 100;
 }
 
 /** "every month", "every 3 months" — how a renewal reads in a sentence. */

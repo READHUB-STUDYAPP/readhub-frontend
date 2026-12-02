@@ -55,6 +55,7 @@ const Terms = lazy(() => import('./Pages/Legal/Terms'));
 const Dashboard = lazy(() => import('./Pages/Admin/Dashboard'));
 const Readers = lazy(() => import('./Pages/Admin/Readers'));
 const Books = lazy(() => import('./Pages/Admin/Books'));
+const BooksReview = lazy(() => import('./Pages/Admin/BooksReview'));
 const Billing = lazy(() => import('./Pages/Admin/Billing'));
 const Audit = lazy(() => import('./Pages/Admin/Audit'));
 const Subscriptions = lazy(() => import('./Pages/Admin/Subscriptions'));
@@ -244,6 +245,9 @@ function App() {
         <Route path="/admin/dashboard" element={<Dashboard />} />
         <Route path="/admin/readers" element={<Readers />} />
         <Route path="/admin/books" element={<Books />} />
+        {/* The listing queue, separate from the library above: that one
+            is what ReadHub holds, this one is what may be sold. */}
+        <Route path="/admin/books-review" element={<BooksReview />} />
         <Route path="/admin/billing" element={<Billing />} />
         <Route path="/admin/audit" element={<Audit />} />
         <Route path="/admin/subscriptions" element={<Subscriptions />} />
