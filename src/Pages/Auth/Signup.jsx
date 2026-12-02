@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { toast } from "react-toastify";
 import { LuEye, LuEyeOff, LuLoaderCircle } from "react-icons/lu";
@@ -14,6 +14,22 @@ import { storeSession } from "../../Util/session";
 
 const Signup = () => {
   const navigate = useNavigate();
+
+  /*
+    Which door they came through.
+
+    Carried in the query rather than stored, so somebody who abandons the form
+    and comes back is asked again rather than silently resuming a choice they
+    have forgotten making. Anything unrecognised reads as a student, which is
+    who most of ReadHub is.
+  */
+  const [params] = useSearchParams();
+  const asked = params.get("as");
+  const accountKind = ["student", "reader", "author"].includes(asked) ? asked : "student";
+  const asAuthor = accountKind === "author";
+
+  // Authors agree to terms about selling; readers have nothing extra to agree to.
+  const [agreedToAuthorTerms, setAgreedToAuthorTerms] = useState(false);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -53,10 +69,17 @@ const Signup = () => {
         username: name,
         email,
         password,
+        accountKind,
       });
       if (response.status === 201 || response.status === 200) {
         toast.success("Profile created successfully.");
-        navigate("/login");
+        /*
+          Authors land on sign-in with their destination attached, because
+          registering does not sign anybody in. Without it they arrive at the
+          home screen with no idea where author setup lives -- which is
+          exactly the state that made the whole of Phase 2 unreachable.
+        */
+        navigate(asAuthor ? "/login?next=/author/setup" : "/login");
       }
     } catch (err) {
       setError(
@@ -99,7 +122,14 @@ const Signup = () => {
   };
 
   return (
-    <AuthLayout title="Create an account" subtitle="Sign up to start reading today">
+    <AuthLayout
+      title={asAuthor ? "Create your author account" : "Create an account"}
+      subtitle={
+        asAuthor
+          ? "Sell your books and talk to readers on ReadHub"
+          : "Sign up to start reading today"
+      }
+    >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <AuthField label="Username">
           <input
@@ -178,9 +208,40 @@ const Signup = () => {
           </div>
         </AuthField>
 
-        {error && <p className="text-label_Medium text-danger">{error}</p>}
+        {/*
+          Authors agree to terms about selling. Required, because it is the
+          agreement that lets somebody take money through us -- and because
+          ticking it is the moment they read it.
+        */}
+        {asAuthor && (
+          <label className="flex cursor-pointer items-start gap-2.5">
+            <input
+              type="checkbox"
+              checked={agreedToAuthorTerms}
+              onChange={(event) => setAgreedToAuthorTerms(event.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-500)]"
+            />
+            <span className="text-label_Medium text-ink-soft">
+              I agree to the{" "}
+              <a href="/terms" target="_blank" rel="noreferrer" className="text-brand underline">
+                Author Terms
+              </a>{" "}
+              and{" "}
+              <a href="/privacy" target="_blank" rel="noreferrer" className="text-brand underline">
+                Privacy Policy
+              </a>
+              .
+            </span>
+          </label>
+        )}
 
-        <AuthButton loading={loading}>
+        {error && (
+          <p role="alert" className="text-label_Medium text-danger">
+            {error}
+          </p>
+        )}
+
+        <AuthButton loading={loading} disabled={asAuthor && !agreedToAuthorTerms}>
           {loading ? (
             <span className="flex items-center justify-center gap-2">
               <LuLoaderCircle className="h-4 w-4 animate-spin" />

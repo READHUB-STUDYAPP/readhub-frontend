@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { toast } from "react-toastify";
 import { validateEmail } from "./validate";
@@ -13,6 +13,20 @@ import { storeSession } from "../../Util/session";
 
 const Login = () => {
   const navigate = useNavigate();
+
+  /*
+    Where to go after signing in.
+
+    Registering does not sign anybody in, so an author who has just created an
+    account arrives here and would otherwise land on the home screen with no
+    idea where author setup lives. Only in-app paths are honoured: an
+    attacker-supplied `next` is otherwise an open redirect, and this one
+    arrives in a URL anybody can write.
+  */
+  const [params] = useSearchParams();
+  const requested = params.get("next") ?? "";
+  const next =
+    requested.startsWith("/") && !requested.startsWith("//") ? requested : "/home";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -45,7 +59,7 @@ const Login = () => {
       storeSession(response.data);
 
       setLoading(false);
-      navigate("/home");
+      navigate(next);
     } catch (err) {
       setLoading(false);
       if (err.response) {
@@ -71,7 +85,7 @@ const Login = () => {
       if (response.status === 200) {
         toast.success("Logged in successfully.");
         storeSession(response.data);
-        navigate("/home");
+        navigate(next);
       }
     } catch (err) {
       setError(
