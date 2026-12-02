@@ -12,6 +12,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
+import SubscriptionCard from '../../Components/SubscriptionCard';
 import ThemeToggle from '../../Components/ThemeToggle';
 import { useFiles } from '../../Context/FileContext';
 import { apiEndpoints } from '../../Util/apiEndpoints';
@@ -241,6 +242,8 @@ const Settings = () => {
           Counted from time actually spent in a book, on any device.
         </p>
       </section>
+
+      <SubscriptionCard />
 
       {/* Appearance is genuinely a web setting: the app resolves "system"
           against the browser, so all three states mean something here. */}
