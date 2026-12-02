@@ -22,6 +22,7 @@ import { billingApi, formatMoney, intervalWords } from '../../services/billing';
 const FEATURE_NAMES = {
   'buddies.extraActivePairs': 'reading buddies at once',
   'buddies.advancedFilters': 'Advanced buddy matching',
+  'communities.create': 'communities you run at once',
   'communities.unlimitedGroups': 'reading groups per community',
   'communities.customCover': 'Custom community cover',
   'reader.offlineDownloads': 'books kept offline',

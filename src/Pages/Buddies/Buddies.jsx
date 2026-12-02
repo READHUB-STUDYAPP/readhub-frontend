@@ -3,6 +3,7 @@ import {
   FiBookOpen,
   FiCheck,
   FiChevronRight,
+  FiLock,
   FiShare2,
   FiUserPlus,
   FiUsers,
@@ -21,6 +22,8 @@ import {
   timeAgo,
 } from '../../services/buddies';
 import UpgradeNudge from '../../Components/UpgradeNudge';
+import { atCapacity } from '../../Util/limits';
+import { announceUpgradeNeeded } from '../../Util/upgradeSignal';
 import BuddyProfileForm from './BuddyProfileForm';
 
 /**
@@ -158,6 +161,33 @@ export default function Buddies() {
 
   const pending = requests.incoming.length;
 
+  /*
+    Only a definite no locks a pill.
+
+    `limits` comes from the profile call, and a reader whose profile loaded is
+    a reader whose limits came with it. But if that field ever goes missing,
+    the honest fallback is to leave the filters open and let the server be the
+    one to refuse: locking on an absent field would charge somebody for a
+    shape change.
+  */
+  const advancedFiltersLocked = state.limits?.advancedFilters === false;
+
+  /*
+    The wall, raised before the request rather than after it.
+
+    The server still refuses these three — it is the only thing that can, and
+    it stays the backstop. But a reader should not have to tap a pill, wait,
+    and be told no in order to find out there was a wall there. The sentence
+    is the server's own, so somebody who meets this limit from the pill and
+    somebody who meets it from a stale screen are told the same thing.
+  */
+  const offerAdvancedFilters = () =>
+    announceUpgradeNeeded({
+      feature: 'buddies.advancedFilters',
+      message:
+        'Filtering suggestions by book, goal and genre is part of a plan. The recommended list is always free.',
+    });
+
   const TABS = [
     { value: 'buddies', label: 'My Buddies', count: buddies.length },
     { value: 'discover', label: 'Find a Buddy' },
@@ -270,7 +300,7 @@ export default function Buddies() {
             </ul>
           )}
 
-          {state.limits && buddies.length >= state.limits.activeBuddies && (
+          {atCapacity(buddies.length, state.limits?.activeBuddies) && (
             <p className="rounded-xl bg-surface-variant p-4 text-body_Small text-ink-soft">
               You have {buddies.length === 1 ? 'a reading buddy' : `${buddies.length} reading buddies`},
               which is the most you can have at once. End one to start another.
@@ -283,21 +313,37 @@ export default function Buddies() {
       {tab === 'discover' && (
         <section className="flex flex-col gap-4">
           <div role="group" aria-label="Filter recommendations" className="flex gap-2 overflow-x-auto pb-1">
-            {DISCOVER_FILTERS.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={filter === item.value}
-                onClick={() => setFilter(item.value)}
-                className={`shrink-0 rounded-full px-4 py-2 text-body_Small font-medium transition-colors ${
-                  filter === item.value
-                    ? 'bg-brand-wash text-brand-strong'
-                    : 'border border-line text-ink-soft hover:bg-surface-variant'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+            {DISCOVER_FILTERS.map((item) => {
+              const locked = Boolean(item.advanced) && advancedFiltersLocked;
+
+              /*
+                Locked, not disabled. A disabled pill cannot be focused or
+                tapped, so the one reader who most needs to know why it is
+                greyed out is the one who can never ask — and on a phone there
+                is no hover to explain it either. It stays a real button and
+                answers the question when pressed.
+              */
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-pressed={filter === item.value}
+                  onClick={() => (locked ? offerAdvancedFilters() : setFilter(item.value))}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-body_Small font-medium transition-colors ${
+                    filter === item.value
+                      ? 'bg-brand-wash text-brand-strong'
+                      : locked
+                        ? 'border border-dashed border-line text-ink-faint hover:bg-surface-variant'
+                        : 'border border-line text-ink-soft hover:bg-surface-variant'
+                  }`}
+                >
+                  {locked && <FiLock size={12} aria-hidden="true" />}
+                  {item.label}
+                  {/* The lock is a picture; the name has to carry it too. */}
+                  {locked && <span className="sr-only"> — needs a plan</span>}
+                </button>
+              );
+            })}
           </div>
 
           {discovered.length === 0 ? (

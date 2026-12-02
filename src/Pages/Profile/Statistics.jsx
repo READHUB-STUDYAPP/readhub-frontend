@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { FiLock } from 'react-icons/fi'
 import { ReadHubImages } from '../../assets/asset'
 import { useNavigate } from 'react-router-dom'
 import axiosConfig from '../../Util/axiosConfig'
 import { apiEndpoints } from '../../Util/apiEndpoints'
 import { useFiles } from '../../Context/FileContext'
+import LockedStat from '../../Components/LockedStat'
 
 const Statistics = () => {
 
@@ -72,6 +74,18 @@ const Statistics = () => {
   const totalHoursRead = stats?.totalHoursRead ?? 0
   const currentStreak = stats?.currentStreak ?? 0
   const bestStreak = stats?.bestStreak ?? 0
+
+  /*
+    Which of these figures the reader is actually allowed to see.
+
+    The server omits the lifetime total and the best-ever streak when
+    `insights.advancedStatistics` is not theirs, and sets `advanced: false` to
+    say that is what happened. Only an explicit false locks anything: while
+    the request is still out, or if it failed, `stats` is null and the screen
+    stays as it was. Flashing a padlock over somebody's own reading history
+    because a request was slow would be the worse of the two mistakes.
+  */
+  const statsWithheld = stats?.advanced === false
   const completedBooks = completedFromLibrary
   const currentlyReading = readingFromLibrary
 
@@ -141,11 +155,15 @@ const Statistics = () => {
                 <span className='font-semibold text-xl'>{loading ? '...' : completedBooks}</span>
                 <span className='font-light'>Books Read</span>
             </div>
-            <div className='flex flex-col gap-3 bg-surface p-5 rounded-lg'>
-                <span><img src={ReadHubImages.timeIcon} alt=""  className='w-6 h-6'/></span>
-                <span className='font-semibold text-xl'>{loading ? '...' : `${totalHoursRead}h`}</span>
-                <span className='font-light'>Total Hours</span>
-            </div>
+            {statsWithheld ? (
+              <LockedStat label="Total Hours" />
+            ) : (
+              <div className='flex flex-col gap-3 bg-surface p-5 rounded-lg'>
+                  <span><img src={ReadHubImages.timeIcon} alt=""  className='w-6 h-6'/></span>
+                  <span className='font-semibold text-xl'>{loading ? '...' : `${totalHoursRead}h`}</span>
+                  <span className='font-light'>Total Hours</span>
+              </div>
+            )}
             <div className='flex flex-col gap-3 bg-surface p-5 rounded-lg'>
                 <span><img src={ReadHubImages.fireIcon} alt="" className='w-6 h-8' /></span>
                 <span className='font-semibold text-xl'>{loading ? '...' : currentStreak}</span>
@@ -239,17 +257,33 @@ const Statistics = () => {
                   <div className='h-full bg-blue-300 rounded-xl' style={{ width: `${readingPct}%` }} />
                 </div>
             </div>
+            {/*
+              Withheld, the bar has to go with the number.
+
+              `safeBestStreak` falls back to the current streak, so a bar
+              drawn from it would sit at 100% and tell the reader they are on
+              their best run ever — a claim invented from the absence of the
+              only figure that could support it.
+            */}
             <div className='flex flex-col gap-3 justify-start items-start w-full'>
-                <div className='flex flex-row w-full justify-between items-center'>
+                <div className='flex flex-row w-full justify-between items-center gap-3'>
                     <span className='text-ink-faint'>Best Streak</span>
-                    <span className='text-ink-faint'>{loading ? '...' : `${safeBestStreak} days`}</span>
+                    {statsWithheld ? (
+                      <span className='flex items-center gap-1.5 text-ink-faint text-sm'>
+                        <FiLock size={12} aria-hidden="true" /> Part of a plan
+                      </span>
+                    ) : (
+                      <span className='text-ink-faint'>{loading ? '...' : `${safeBestStreak} days`}</span>
+                    )}
                 </div>
-                <div className='h-3 rounded-xl bg-surface-variant w-full overflow-hidden'>
-                  <div
-                    className='h-full bg-brand rounded-xl transition-all duration-300'
-                    style={{ width: `${loading ? 0 : streakBarPct}%` }}
-                  />
-                </div>
+                {!statsWithheld && (
+                  <div className='h-3 rounded-xl bg-surface-variant w-full overflow-hidden'>
+                    <div
+                      className='h-full bg-brand rounded-xl transition-all duration-300'
+                      style={{ width: `${loading ? 0 : streakBarPct}%` }}
+                    />
+                  </div>
+                )}
             </div>
         </div>
 

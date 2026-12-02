@@ -6,6 +6,7 @@ import { COMMUNITY_CATEGORIES, communitiesApi } from '../../services/communities
 import { groupsApi } from '../../services/groups';
 import { uploadCoverToCloudinary } from '../../Utils/CloudinaryUpload';
 import { authInputClass } from '../../Util/authStyles';
+import { readPaymentRequired } from '../../Util/upgradeSignal';
 
 /**
  * The things an admin makes or changes inside a community: a reading group, a
@@ -99,7 +100,15 @@ export function NewGroup({ communityId, onClose, onCreated }) {
       });
       await onCreated(group);
     } catch (error) {
-      toast.error(error?.response?.data?.message || 'Could not create that group.');
+      /*
+        A community that has reached its groups is refused with a 402, which
+        the interceptor has already turned into the prompt now covering this
+        form — in the server's own words, which name the ceiling. Repeating
+        that sentence in a toast underneath is the same message twice.
+      */
+      if (!readPaymentRequired(error)) {
+        toast.error(error?.response?.data?.message || 'Could not create that group.');
+      }
     } finally {
       setSaving(false);
     }
