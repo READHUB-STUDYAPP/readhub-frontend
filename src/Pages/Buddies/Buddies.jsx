@@ -20,6 +20,7 @@ import {
   labelFor,
   timeAgo,
 } from '../../services/buddies';
+import UpgradeNudge from '../../Components/UpgradeNudge';
 import BuddyProfileForm from './BuddyProfileForm';
 
 /**
@@ -183,6 +184,14 @@ export default function Buddies() {
           </button>
         </div>
       </header>
+
+      {/*
+        Under the header rather than beside the "that is the most you can have
+        at once" message further down: by the time somebody reads that, they
+        have already been stopped. This is for the reader who has one buddy
+        and no idea there is a ceiling coming.
+      */}
+      <UpgradeNudge message="A plan lets you read with more buddies at once." className="-mt-3" />
 
       <div role="tablist" aria-label="Reading Buddy" className="flex gap-2 overflow-x-auto pb-1">
         {TABS.map((item) => (

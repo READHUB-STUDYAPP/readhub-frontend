@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FiCreditCard } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
 import { billingApi, formatMoney, intervalWords } from '../services/billing';
+import {
+  refreshBillingSummary,
+  useBillingSummary,
+  usePlansOnSale,
+} from '../services/billingSummary';
 
 /**
  * A reader's subscription, in Settings.
@@ -28,20 +33,51 @@ function isPast(iso) {
   return !Number.isNaN(date.getTime()) && date.getTime() < Date.now();
 }
 
+/**
+ * The heading and the box around it, which every answer shares.
+ *
+ * Declared out here rather than inside the card so React keeps one element
+ * type across loading, failure and the live plan: the section is a fixed
+ * landmark in Settings, not something that appears and vanishes as answers
+ * arrive.
+ */
+function Section({ children }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
+      <h2 className="flex items-center gap-2 text-tittle_Medium font-bold text-ink">
+        <FiCreditCard className="text-brand" size={18} /> Subscription
+      </h2>
+      {children}
+    </section>
+  );
+}
+
 export default function SubscriptionCard() {
   const navigate = useNavigate();
 
-  const [summary, setSummary] = useState(null);
   /*
-    Three states, not two. "No plans are on sale" and "we could not ask" look
-    identical in a boolean, and conflating them hides the Renew button from a
-    lapsed subscriber the moment the plans call hiccups.
+    Read through the shared cache rather than asking billing again.
+
+    This card and the plan badge want the same sentence from the same
+    endpoint, and Settings can show both at once. The cache also means the
+    cancel below updates every one of them: the badge beside the reader's name
+    on the home screen comes from the same answer this card just changed.
+
+    Three states on both halves, not two. "No plans are on sale" and "we could
+    not ask" look identical in a boolean, and conflating them hides the Renew
+    button from a lapsed subscriber the moment the plans call hiccups —
+    which is why `known` is read here and not dropped: the same conflation on
+    the subscription side tells a paying reader they are on the free plan.
   */
-  const [plansState, setPlansState] = useState('unknown');
-  const [loading, setLoading] = useState(true);
+  const {
+    loading: loadingSummary,
+    known: summaryKnown,
+    value: summary,
+  } = useBillingSummary();
+  const { loading: loadingPlans, standing: plansState } = usePlansOnSale();
   const [cancelling, setCancelling] = useState(false);
 
-  // Settings is a page people leave quickly; these calls outlive it.
+  // Settings is a page people leave quickly; the cancel call outlives it.
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -49,30 +85,6 @@ export default function SubscriptionCard() {
       alive.current = false;
     };
   }, []);
-
-  const load = useCallback(async () => {
-    try {
-      const [mine, plans] = await Promise.all([
-        billingApi.me(),
-        billingApi
-          .plans('reader')
-          .then((list) => (list.length > 0 ? 'some' : 'none'))
-          .catch(() => 'unknown'),
-      ]);
-      if (!alive.current) return;
-      setSummary(mine?.subscription ?? null);
-      setPlansState(plans);
-    } catch {
-      // Billing being unreachable must not break the settings page.
-      if (alive.current) setSummary(null);
-    } finally {
-      if (alive.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const cancel = async () => {
     const sure = window.confirm(
@@ -83,9 +95,16 @@ export default function SubscriptionCard() {
     setCancelling(true);
     try {
       await billingApi.cancel();
-      if (!alive.current) return;
-      toast.success('Your plan will not renew.');
-      await load();
+      // Said before the refresh, not after it: the cancellation is already
+      // done, and making the confirmation wait on another round trip is how a
+      // reader ends up clicking Cancel a second time.
+      if (alive.current) toast.success('Your plan will not renew.');
+      /*
+        Refreshed whether or not this card is still mounted. The reader may
+        well have navigated away by now, and the stale answer would otherwise
+        keep a badge on screen for a plan that is already winding down.
+      */
+      await refreshBillingSummary();
     } catch (err) {
       if (alive.current) {
         toast.error(err?.response?.data?.message || 'That could not be cancelled just now.');
@@ -95,12 +114,73 @@ export default function SubscriptionCard() {
     }
   };
 
-  if (loading) return null;
-
+  const ready = !loadingSummary && !loadingPlans;
   const subscribed = Boolean(summary?.subscribed);
 
-  // Nothing to show, and nothing on sale to offer. "Couldn't ask" is not the
-  // same as "nothing to sell", so it still renders.
+  /*
+    Whether this card has ever had anything to put on the screen.
+
+    The first load still shows nothing at all: a reader with no plan, on an
+    instance with nothing on sale, must not watch a Subscription heading
+    flash in and flash out of their settings. But once the section is on
+    screen, taking it away is the worse half of the trade —
+    `refreshBillingSummary` resets both slices, so the whole section used to
+    blink out for two round trips the instant the cancel toast appeared. So
+    the frame is held only for somebody who was already looking at it.
+  */
+  const everRendered = useRef(false);
+  const rendering = ready && (!summaryKnown || subscribed || plansState !== 'none');
+  useEffect(() => {
+    if (rendering) everRendered.current = true;
+  }, [rendering]);
+
+  if (!ready) {
+    if (!everRendered.current) return null;
+    return (
+      <Section>
+        <div className="h-5 w-40 animate-pulse rounded bg-surface-variant" />
+        <div className="h-4 w-28 animate-pulse rounded bg-surface-variant" />
+      </Section>
+    );
+  }
+
+  /*
+    Could not ask. This must never read as "you are on the free plan".
+
+    The summary and the plan list are independent cache slices, so a reader's
+    plans call can succeed while `/billing/me` fails or times out. A paying
+    subscriber in that state was previously told they were on the free plan
+    and offered a See plans button — an upgrade pitch aimed at somebody who
+    already pays — or, on an instance with no reader plans on sale, lost the
+    section altogether and with it the only way to cancel a subscription they
+    are being charged for. The same path fires straight after a cancel, when
+    the refresh is the call that fails.
+
+    So: say what is true, keep the landmark, and offer the one useful action.
+  */
+  if (!summaryKnown) {
+    return (
+      <Section>
+        <p className="text-body_Medium text-ink-soft">
+          We could not load your subscription just now. Nothing has changed — your plan and your
+          access are exactly as they were.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            void refreshBillingSummary();
+          }}
+          className="h-11 self-start rounded-full border border-line px-5 text-label_Large font-semibold text-ink"
+        >
+          Try again
+        </button>
+      </Section>
+    );
+  }
+
+  // Nothing to show, and nothing on sale to offer. Only reachable once the
+  // summary is known, so this is "no plan and nothing to sell", never
+  // "we could not ask".
   if (!subscribed && plansState === 'none') return null;
 
   const periodEnded = isPast(summary?.currentPeriodEnd);
@@ -119,11 +199,7 @@ export default function SubscriptionCard() {
   const renewalFailed = summary?.status === 'past_due' && !summary?.cancelling && !periodEnded;
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
-      <h2 className="flex items-center gap-2 text-tittle_Medium font-bold text-ink">
-        <FiCreditCard className="text-brand" size={18} /> Subscription
-      </h2>
-
+    <Section>
       {subscribed ? (
         <>
           <p className="text-body_Medium text-ink">
@@ -191,6 +267,6 @@ export default function SubscriptionCard() {
           </button>
         </>
       )}
-    </section>
+    </Section>
   );
 }
