@@ -46,6 +46,8 @@ const Profile = lazy(() => import('./Pages/Profile/Profile'));
 const Settings = lazy(() => import('./Pages/Profile/Settings'));
 const Plans = lazy(() => import('./Pages/Billing/Plans'));
 const BillingReturn = lazy(() => import('./Pages/Billing/Return'));
+const AuthorSetup = lazy(() => import('./Pages/Author/Setup'));
+const AuthorVerification = lazy(() => import('./Pages/Admin/AuthorVerification'));
 const Statistics = lazy(() => import('./Pages/Profile/Statistics'));
 const Privacy = lazy(() => import('./Pages/Legal/Privacy'));
 const Terms = lazy(() => import('./Pages/Legal/Terms'));
@@ -118,6 +120,8 @@ function App() {
       being confirmed, and the one thing a reader should do on it is wait.
     */
     '/plans',
+    // Author setup is a destination inside the app, reached from the profile.
+    '/author',
   ];
   const inShell = shellRoutes.some(
     (route) => location.pathname === route || location.pathname.startsWith(`${route}/`),
@@ -199,6 +203,7 @@ function App() {
             server's redirect_url -- changing it here breaks every checkout
             already in flight. */}
         <Route path="/billing/return" element={<BillingReturn />} />
+        <Route path="/author/setup" element={<AuthorSetup />} />
         <Route path="/profile/statistics" element={<Statistics />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
@@ -239,6 +244,7 @@ function App() {
         <Route path="/admin/billing" element={<Billing />} />
         <Route path="/admin/audit" element={<Audit />} />
         <Route path="/admin/subscriptions" element={<Subscriptions />} />
+        <Route path="/admin/authors" element={<AuthorVerification />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin/accept-invite" element={<AdminAcceptInvite />} />
       </Routes>
