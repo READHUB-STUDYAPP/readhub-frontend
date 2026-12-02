@@ -32,10 +32,18 @@ export default function PlanBadge({ className = '' }) {
   const planName = typeof value.planName === 'string' ? value.planName.trim() : '';
   if (!planName) return null;
 
+  /*
+    role="img" is what makes the aria-label below count.
+
+    A bare span is role=generic, and aria-label is not honoured on generic, so
+    the " plan" noun was silently dropped and a screen reader announced the
+    visible text instead — the plan name alone, and on a narrow phone a
+    truncated one. With a role, the label replaces the contents outright.
+  */
   return (
     <span
       className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-brand-wash px-2 py-0.5 text-label_Small font-bold uppercase tracking-wide text-brand-strong ${className}`}
-      // The plan name alone reads as a label; said aloud it needs the noun.
+      role="img"
       aria-label={`${planName} plan`}
       title={`${planName} plan`}
     >

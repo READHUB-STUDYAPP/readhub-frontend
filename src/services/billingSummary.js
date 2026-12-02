@@ -45,30 +45,85 @@ let sessionOfState = null;
 let summaryRequest = null;
 let plansRequest = null;
 
+/*
+  Which attempt each slice is waiting on.
+
+  A request that is no longer the current one must not publish. `axiosConfig`
+  sets no `timeout`, so axios never gives up on its own and a hung call can
+  land minutes late. Without this, a reader who paid while one was in flight
+  would have the fresh "subscribed" answer overwritten by the pre-payment
+  body, and because `summaryRequest` is non-null by then nothing would ever
+  ask again: they would be offered the plan they are holding the receipt for
+  for the rest of the session.
+*/
+let summaryAttempt = 0;
+let plansAttempt = 0;
+
 const listeners = new Set();
 
 /**
- * Which session an answer belongs to.
+ * Which reader an answer belongs to.
  *
- * Signing out here is a client-side navigation — `localStorage.clear()` and
- * `navigate('/login')`, with no page load — so module state survives it. A
+ * Signing out here is a client-side navigation -- `localStorage.clear()` and
+ * `navigate('/login')`, with no page load -- so module state survives it. A
  * cache that did not notice would show the next person to sign in on this tab
- * the previous reader's plan name next to their own face. The access token is
- * the cheapest honest marker of "this is somebody else now".
+ * the previous reader's plan name next to their own face.
+ *
+ * It is the reader's id out of the access token, not the token itself. The
+ * token is a rotating credential: `authHandling` writes a fresh one on every
+ * 401 renewal, roughly every fifteen minutes, so keying on it would throw the
+ * cache away and blank every mounted badge each time the *same* reader's
+ * session was quietly renewed. The id inside it changes only when the person
+ * does.
  */
-function sessionKey() {
+let decodedFor = null;
+let decodedId = '';
+
+function readerKey(token) {
+  // Only the payload is read, and only to compare it with itself. Nothing
+  // here is a trust decision -- the server verifies the signature.
+  const payload = token.split('.')[1];
+  if (!payload) return token;
+
   try {
-    return localStorage.getItem('token') ?? '';
+    const id = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))?.id;
+    return typeof id === 'string' && id ? id : token;
+  } catch {
+    // Not a JWT this can read. Falling back to the whole token is the old
+    // behaviour: over-eager invalidation, never a leak between readers.
+    return token;
+  }
+}
+
+function sessionKey() {
+  let token = '';
+  try {
+    token = localStorage.getItem('token') ?? '';
   } catch {
     // Storage blocked. Everything then shares one bucket, which is no worse
     // than having no cache at all.
     return '';
   }
+
+  if (!token) return '';
+  if (token !== decodedFor) {
+    decodedFor = token;
+    decodedId = readerKey(token);
+  }
+  return decodedId;
 }
 
 function publish(next) {
   state = { ...state, ...next };
   for (const listener of listeners) listener();
+}
+
+/** Abandons every held answer and every request still in flight. */
+function invalidate() {
+  summaryRequest = null;
+  plansRequest = null;
+  summaryAttempt += 1;
+  plansAttempt += 1;
 }
 
 /** Throws the cache away when the signed-in reader has changed. */
@@ -77,8 +132,7 @@ function syncSession() {
   if (key === sessionOfState) return;
 
   sessionOfState = key;
-  summaryRequest = null;
-  plansRequest = null;
+  invalidate();
   publish(NOTHING_KNOWN);
 }
 
@@ -88,16 +142,19 @@ function ensureSummary() {
   syncSession();
   if (summaryRequest) return summaryRequest;
 
+  const attempt = (summaryAttempt += 1);
   publish({ subscription: { loading: true, known: false, value: null } });
 
   summaryRequest = billingApi
     .me()
     .then((data) => {
+      if (attempt !== summaryAttempt) return;
       publish({
         subscription: { loading: false, known: true, value: data?.subscription ?? null },
       });
     })
     .catch(() => {
+      if (attempt !== summaryAttempt) return;
       /*
         A failed ask is not cached, unlike a successful one.
 
@@ -119,14 +176,17 @@ function ensurePlans() {
   syncSession();
   if (plansRequest) return plansRequest;
 
+  const attempt = (plansAttempt += 1);
   publish({ plans: { loading: true, standing: 'unknown' } });
 
   plansRequest = billingApi
     .plans('reader')
     .then((list) => {
+      if (attempt !== plansAttempt) return;
       publish({ plans: { loading: false, standing: list.length > 0 ? 'some' : 'none' } });
     })
     .catch(() => {
+      if (attempt !== plansAttempt) return;
       // Same reasoning as above: silence now, but another screen may ask.
       plansRequest = null;
       publish({ plans: { loading: false, standing: 'unknown' } });
@@ -144,8 +204,7 @@ function ensurePlans() {
  */
 export function refreshBillingSummary() {
   sessionOfState = sessionKey();
-  summaryRequest = null;
-  plansRequest = null;
+  invalidate();
   publish(NOTHING_KNOWN);
   return Promise.all([ensureSummary(), ensurePlans()]);
 }
@@ -157,15 +216,28 @@ function subscribe(listener) {
   return () => listeners.delete(listener);
 }
 
+/**
+ * The cache answers only for the reader it was filled for.
+ *
+ * `syncSession` runs inside `ensureSummary`/`ensurePlans`, which consumers
+ * reach from an effect — that is, after paint. On a shared device that is one
+ * frame too late: reader A signs out, reader B signs in and lands on the home
+ * screen, and B's first render would read A's live snapshot and paint A's
+ * plan name beside B's username before the effect noticed. Checked here
+ * instead, during render, where it is in time. `NOTHING_KNOWN` is a constant,
+ * so this stays a stable reference for `useSyncExternalStore`.
+ */
 function getSnapshot() {
-  return state;
+  return sessionKey() === sessionOfState ? state : NOTHING_KNOWN;
 }
 
 /**
  * The reader's own subscription: `{ loading, known, value }`.
  *
  * `value` is the `subscription` object the server sends, so it is either
- * `{ subscribed: false, standing }` or the full live plan.
+ * `{ subscribed: false, standing }` or the full live plan. `known` is not
+ * optional for a caller to read: it is the difference between "no plan" and
+ * "we could not ask", and a caller that drops it renders one as the other.
  */
 export function useBillingSummary() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot);
@@ -203,6 +275,12 @@ export function usePlansOnSale() {
  * a nudge shown to somebody who is already paying reads as though we have not
  * noticed their money, and a nudge pointing at a plans page with nothing on
  * it is a dead end.
+ *
+ * Note the subject this speaks for. It asks `plans('reader')`, and `/plans`
+ * checks out with `payerType: 'user'`, so a yes means "there is a plan this
+ * *person* can buy for themselves". A limit the server weighs against a
+ * community rather than against a person is not something this can offer, and
+ * a surface about those limits must not use this hook to sell them.
  */
 export function useCanOfferUpgrade() {
   const subscription = useBillingSummary();

@@ -9,7 +9,6 @@ import {
   categoryLabel,
   communitiesApi,
 } from '../../services/communities';
-import UpgradeNudge from '../../Components/UpgradeNudge';
 import { authInputClass } from '../../Util/authStyles';
 
 /**
@@ -92,15 +91,21 @@ export default function Communities() {
       </header>
 
       {/*
-        The limits in communities belong to the community, not the person, and
-        they bite at the moment somebody tries to add a fourth reading group
-        or change the cover. Saying so here means whoever runs a community
-        knows before they are stopped mid-task.
+        No upgrade nudge here, deliberately.
+
+        The limits in communities belong to the community: the server weighs
+        `communities.unlimitedGroups` and `communities.customCover` against
+        `{ subjectType: 'community' }`, and only an `audience: 'community'`
+        plan bought with `payerType: 'community'` lifts them. A nudge on this
+        screen would have been gated on whether the *reader* has a plan and
+        would have sent them to `/plans`, which lists reader plans and checks
+        out as `payerType: 'user'` — so an owner who followed it would have
+        paid for something that changes nothing about their community, and an
+        instance selling only community plans would never have shown it at
+        all. Selling a community plan needs a community-scoped checkout, which
+        does not exist on the client yet; until it does, the honest number of
+        offers on this page is zero.
       */}
-      <UpgradeNudge
-        message="A plan lets a community run more reading groups and use its own cover."
-        className="-mt-6"
-      />
 
       {/* My Communities */}
       <section className="flex flex-col gap-4">

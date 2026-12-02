@@ -191,8 +191,23 @@ const Home = () => {
         }
       `}</style>
       <div className="flex pt-13 pb-[26px] justify-between items-center px-[16px]">
-        <div className="flex flex-row items-center">
-          <span className="flex h-[46px] w-[46px] bg-surface-variant rounded-full justify-center items-center">
+        {/*
+          min-w-0 here, on the flex item itself.
+
+          A flex item's default min-width is auto, which is its content's
+          min-content width -- so putting min-w-0 only on the inner column did
+          nothing: this div still refused to shrink below the widest thing in
+          it, and the streak pill beside it cannot shrink either because its
+          text is nowrap. Below --breakpoint-xsm (23rem) the name is capped at
+          max-w-20 while the badge carried no cap that narrow, so the group's
+          min-content grew by the width of a plan name on exactly the
+          narrowest phones -- 320px and 360px Android -- and pushed the row
+          past the viewport, which nothing in the shell clips. The avatar is
+          shrink-0 so the truncation lands on the text, which is what has
+          somewhere to go.
+        */}
+        <div className="flex flex-row items-center min-w-0">
+          <span className="shrink-0 flex h-[46px] w-[46px] bg-surface-variant rounded-full justify-center items-center">
             {image ? (
               <img
                 src={image}
@@ -207,10 +222,7 @@ const Home = () => {
               />
             )}
           </span>
-          {/* min-w-0 so the name and the badge below it can truncate rather
-              than widen this column and push the streak pill off a 390px
-              screen. */}
-          <span className="flex flex-col pl-1 w-fit min-w-0">
+          <span className="flex flex-col pl-1 min-w-0">
             <p className="text-tittle_Small font-medium max-xsm:text-[12px]">
               Welcome back
             </p>
@@ -218,11 +230,16 @@ const Home = () => {
               {user ? user.username : "Reader"}
             </p>
             {/* Under the name rather than beside it: this row already carries
-                the streak pill, and on a phone there is no width left. */}
-            <PlanBadge className="mt-1 max-w-[8rem] self-start" />
+                the streak pill, and on a phone there is no width left. The
+                caps track the name's exactly, so the badge can never be the
+                thing that decides how wide this column is. A plain max-w-*
+                here would be dead code -- PlanBadge's own max-w-full is
+                emitted later in Tailwind's sheet and wins -- but these are
+                inside media queries, which Tailwind emits later still. */}
+            <PlanBadge className="mt-1 max-xsm:max-w-20 max-sm:max-w-32 self-start" />
           </span>
         </div>
-        <div>
+        <div className="shrink-0">
           <div
             className="rh-streak-glow w-fit h-[36px] bg-[#ff5800]/40 border-1 border-[#ff5b04] text-[#ff5b04] font-medium rounded-full flex justify-center items-center px-3 sm:px-[24px] max-xsm:text-[13px] max-xsm:px-1 relative overflow-hidden"
             style={{ animation: "rh_streak_glow 2.6s ease-in-out infinite" }}
@@ -316,11 +333,16 @@ const Home = () => {
         component, from one cached /billing/me, so no other home-screen state
         has to know about billing. Its own margins, because it also has to
         take no space at all when it does not render.
+
+        The list names only limits a reader's own plan actually lifts.
+        Reading groups are weighed against the community, not the person, so
+        a personal plan does nothing for them and promising it here would
+        have sold something this button cannot buy.
       */}
       <UpgradeNudge
         variant="card"
         title="Room to grow"
-        message="Everything you read today stays free. A plan lifts the limits on reading buddies, reading groups and books kept offline."
+        message="Everything you read today stays free. A plan lifts the limits on reading buddies, books kept offline and your reading statistics."
         className="mx-[16px] mb-5"
       />
 
