@@ -3,6 +3,7 @@ import {
   FiBarChart2,
   FiCreditCard,
   FiRepeat,
+  FiUserCheck,
   FiShield,
   FiGrid,
   FiLogOut,
@@ -23,6 +24,7 @@ const NAV = [
   { to: '/admin/books', label: 'Books', Icon: FiBarChart2 },
   { to: '/admin/billing', label: 'Billing', Icon: FiCreditCard },
   { to: '/admin/subscriptions', label: 'Subscriptions', Icon: FiRepeat },
+  { to: '/admin/authors', label: 'Authors', Icon: FiUserCheck },
   { to: '/admin/audit', label: 'Audit log', Icon: FiShield },
 ];
 
