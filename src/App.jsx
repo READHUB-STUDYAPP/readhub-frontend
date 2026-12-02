@@ -38,6 +38,7 @@ const Buddies = lazy(() => import('./Pages/Buddies/Buddies'));
 const BuddyProfile = lazy(() => import('./Pages/Buddies/BuddyProfile'));
 const BuddySpace = lazy(() => import('./Pages/Buddies/BuddySpace'));
 const Signup = lazy(() => import('./Pages/Auth/Signup'));
+const WhoAreYou = lazy(() => import('./Pages/Auth/WhoAreYou'));
 const Login = lazy(() => import('./Pages/Auth/Login'));
 const ForgotPassword = lazy(() => import('./Pages/Auth/ForgotPassword'));
 const Otp = lazy(() => import('./Pages/Auth/Otp'));
@@ -231,6 +232,8 @@ function App() {
         */}
         <Route path="/" element={<LandingOrHome />} />
         <Route path="/signup" element={<Signup />} />
+        {/* The first question: which door somebody came through. */}
+        <Route path="/get-started" element={<WhoAreYou />} />
         <Route path="/login" element={<Login />} />
         <Route path="/forgotpassword" element={<ForgotPassword />} />
         <Route path="/otp" element={<Otp />} />
