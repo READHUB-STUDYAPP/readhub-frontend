@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 import { apiEndpoints, baseURL } from './apiEndpoints';
+import { announceUpgradeNeeded, readPaymentRequired } from './upgradeSignal';
 
 /**
  * One session policy, for every axios instance in the app.
@@ -107,6 +108,18 @@ export function installAuthHandling(instance) {
       // offline, a timeout. Reading `.status` off it throws from inside this
       // handler and surfaces as an unrelated error.
       const status = error.response?.status;
+
+      /*
+        402 means a gated feature, not a broken request.
+
+        Handled here for the same reason 401 is: there is one policy, and a
+        call site that forgot about it would show a reader a raw error for
+        something the product has a perfectly good answer to. The rejection
+        still goes through, so a screen that wants to react as well can --
+        this only guarantees the offer is made.
+      */
+      const refused = readPaymentRequired(error);
+      if (refused) announceUpgradeNeeded(refused);
 
       const shouldRefresh =
         status === 401 &&

@@ -5,6 +5,7 @@ import SplashScreen from './Components/SplashScreen';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import GoalCelebrationOverlay from './Components/GoalCelebrationOverlay';
 import CookieConsent from './Components/CookieConsent';
+import UpgradePrompt from './Components/UpgradePrompt';
 
 // Eager: this is the route a first-time visitor lands on, so it must not
 // wait on a second round trip before anything appears.
@@ -43,6 +44,8 @@ const Otp = lazy(() => import('./Pages/Auth/Otp'));
 const NewPassword = lazy(() => import('./Pages/Auth/NewPassword'));
 const Profile = lazy(() => import('./Pages/Profile/Profile'));
 const Settings = lazy(() => import('./Pages/Profile/Settings'));
+const Plans = lazy(() => import('./Pages/Billing/Plans'));
+const BillingReturn = lazy(() => import('./Pages/Billing/Return'));
 const Statistics = lazy(() => import('./Pages/Profile/Statistics'));
 const Privacy = lazy(() => import('./Pages/Legal/Privacy'));
 const Terms = lazy(() => import('./Pages/Legal/Terms'));
@@ -106,6 +109,15 @@ function App() {
     '/profile',
     '/privacy',
     '/terms',
+    /*
+      Reached from the profile menu and from Settings, so it keeps the shell
+      like every other profile destination. Without it the bottom navigation
+      vanishes on a phone and the only way out is the back arrow.
+
+      `/billing/return` is deliberately NOT here: it is where a payment is
+      being confirmed, and the one thing a reader should do on it is wait.
+    */
+    '/plans',
   ];
   const inShell = shellRoutes.some(
     (route) => location.pathname === route || location.pathname.startsWith(`${route}/`),
@@ -182,6 +194,11 @@ function App() {
         <Route path="/explore" element={<Explore />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/settings" element={<Settings />} />
+        <Route path="/plans" element={<Plans />} />
+        {/* Where Flutterwave sends the browser back. The path is fixed by the
+            server's redirect_url -- changing it here breaks every checkout
+            already in flight. */}
+        <Route path="/billing/return" element={<BillingReturn />} />
         <Route path="/profile/statistics" element={<Statistics />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
@@ -241,6 +258,12 @@ function App() {
       {/* Outside the admin panel: that is a workplace tool used by people who
           already know, and a notice there is just something else to dismiss. */}
       {!isAdmin && <CookieConsent />}
+
+      {/* Listens to the axios interceptor, so a feature gated later needs no
+          change here and none at its call site. Outside the admin panel: an
+          administrator hitting a reader's paywall would be a bug, not an
+          upsell. */}
+      {!isAdmin && <UpgradePrompt />}
 
       {inShell ? (
         <AppShell>
