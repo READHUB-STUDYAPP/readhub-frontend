@@ -4,7 +4,7 @@ import { FiAlertTriangle, FiCheck, FiSlash, FiX } from 'react-icons/fi';
 import AdminShell from '../../Components/AdminShell';
 import { AdminPager } from '../../Components/AdminTable';
 import { timeAgo } from '../../services/admin';
-import { formatMoney } from '../../services/billing';
+import { bpsToPercent, formatMoney } from '../../services/billing';
 import { bookReviewApi } from '../../services/listings';
 import { useDialog } from '../../Util/useDialog';
 
@@ -67,7 +67,7 @@ function ListingPill({ status }) {
  * price did not come back must not be approved as if it were free -- that is
  * a decision about somebody's earnings taken by a rendering bug.
  */
-function Money({ amountMinor, currency, className = '' }) {
+function Money({ amountMinor, currency, className = '', deducted = false }) {
   const text = formatMoney(amountMinor, currency);
 
   if (text === null) {
@@ -79,12 +79,29 @@ function Money({ amountMinor, currency, className = '' }) {
     );
   }
 
-  return <span className={className}>{text}</span>;
+  /*
+    The minus belongs to the sentence, not to the number, and it is printed
+    here rather than beside the component so it cannot outlive the amount: a
+    bare '-' in the markup rendered an unreadable commission as "-Unknown" and
+    a free book as "-₦0", neither of which is a deduction that happened. The
+    author's own pricing screen already got this right, and this is the screen
+    where the money decision is actually taken.
+  */
+  const sign = deducted && Number(amountMinor) > 0 ? '-' : '';
+  return (
+    <span className={className}>
+      {sign}
+      {text}
+    </span>
+  );
 }
 
 /** Price, commission, earnings — as the server split them. */
 function SplitRows({ split, currency }) {
   if (!split) return null;
+
+  // Null when the server sent no rate at all. Not 0%: see `bpsToPercent`.
+  const commissionPercent = bpsToPercent(split.commissionBps);
 
   return (
     <dl className="flex flex-col gap-2 rounded-lg bg-surface-variant p-3">
@@ -99,13 +116,12 @@ function SplitRows({ split, currency }) {
           ReadHub commission
           {/* Basis points spelled out: 750 bps is not a unit anybody reads at
               a glance, and the reviewer is approving its effect. */}
-          {Number.isFinite(Number(split.commissionBps)) && (
-            <span className="text-ink-faint"> ({Number(split.commissionBps) / 100}%)</span>
+          {commissionPercent !== null && (
+            <span className="text-ink-faint"> ({commissionPercent}%)</span>
           )}
         </dt>
         <dd className="text-label_Medium text-ink">
-          {'-'}
-          <Money amountMinor={split.commissionMinor} currency={currency} />
+          <Money amountMinor={split.commissionMinor} currency={currency} deducted />
         </dd>
       </div>
       <div className="flex justify-between gap-3 border-t border-line pt-2">
@@ -129,6 +145,17 @@ export default function BooksReview() {
   const [reason, setReason] = useState('');
   const [deciding, setDeciding] = useState('');
   /*
+    Mirrored in a ref so `close` can stay a stable callback. `useDialog` tears
+    its effect down and runs it again whenever the close handler's identity
+    changes, which mid-dialog would re-read `document.activeElement` and lose
+    the element focus is supposed to return to.
+  */
+  const decidingRef = useRef('');
+  const beginDeciding = (kind) => {
+    decidingRef.current = kind;
+    setDeciding(kind);
+  };
+  /*
     The modal's own error line, kept apart from the list's.
 
     Same reason as the verification screen: the list's error sits in the page
@@ -138,6 +165,15 @@ export default function BooksReview() {
   const [modalError, setModalError] = useState('');
 
   const close = useCallback(() => {
+    /*
+      Not while a decision is in flight -- not by the backdrop and not by
+      Escape. A modal dismissed mid-request looks exactly like one that closed
+      on success, so a reviewer whose Approve then came back 500 would see the
+      dialog go, see the row still saying "Waiting", read that as a stale list
+      and walk away believing the book is on sale. The failure has to land
+      somewhere they are still looking.
+    */
+    if (decidingRef.current) return;
     setOpen(null);
     setReason('');
     setModalError('');
@@ -188,10 +224,11 @@ export default function BooksReview() {
       return;
     }
 
-    setDeciding(approve ? 'approve' : 'reject');
+    beginDeciding(approve ? 'approve' : 'reject');
     setModalError('');
     try {
       await bookReviewApi.decide(open._id, { approve, reason: reason.trim() });
+      beginDeciding('');
       close();
       setReloadToken((token) => token + 1);
     } catch (err) {
@@ -201,7 +238,7 @@ export default function BooksReview() {
           : err?.response?.data?.message || 'That decision could not be saved.',
       );
     } finally {
-      setDeciding('');
+      beginDeciding('');
     }
   };
 
@@ -211,16 +248,17 @@ export default function BooksReview() {
       return;
     }
 
-    setDeciding('delist');
+    beginDeciding('delist');
     setModalError('');
     try {
       await bookReviewApi.delist(open._id, { reason: reason.trim() });
+      beginDeciding('');
       close();
       setReloadToken((token) => token + 1);
     } catch (err) {
       setModalError(err?.response?.data?.message || 'That could not be saved.');
     } finally {
-      setDeciding('');
+      beginDeciding('');
     }
   };
 
@@ -252,7 +290,7 @@ export default function BooksReview() {
                 setStatus(option.value);
                 setPage(1);
               }}
-              className={`h-9 rounded-full border px-4 text-label_Medium transition-colors ${
+              className={`h-11 rounded-full border px-4 text-label_Medium transition-colors ${
                 status === option.value
                   ? 'border-brand bg-brand/10 font-semibold text-brand'
                   : 'border-line text-ink-soft hover:text-ink'
@@ -347,7 +385,7 @@ export default function BooksReview() {
                       setReason('');
                       setModalError('');
                     }}
-                    className={`h-10 shrink-0 rounded-full px-5 text-label_Large font-semibold ${
+                    className={`h-11 shrink-0 rounded-full px-5 text-label_Large font-semibold ${
                       row.listingStatus === 'pending'
                         ? 'text-white'
                         : 'border border-line text-ink-soft'
@@ -397,8 +435,16 @@ export default function BooksReview() {
               <button
                 type="button"
                 onClick={close}
+                /* Greyed while a decision is saving, because `close` refuses
+                   to run then and a control that looks live but does nothing
+                   is its own small lie. */
+                disabled={Boolean(deciding)}
                 aria-label="Close"
-                className="-m-2 shrink-0 rounded-full p-2 text-ink-faint hover:text-ink"
+                /* A 44px target rather than a 20px glyph with 8px round it:
+                   the codebase's own guidance is that half of 44 is under what
+                   a finger needs. The negative margin keeps the row at the
+                   height the heading gives it. */
+                className="-m-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-faint hover:text-ink disabled:opacity-60"
               >
                 <FiX size={20} />
               </button>
@@ -449,9 +495,19 @@ export default function BooksReview() {
               </dl>
             </div>
 
-            {open.synopsis && (
+            {/*
+              Shown even when there is nothing in it. This is the only free
+              text on the screen, and a reviewer asked to commit ReadHub to a
+              revenue share on a title and a thumbnail should see that there is
+              nothing to read rather than a layout that closes over the gap.
+            */}
+            {open.synopsis?.trim() ? (
               <p className="whitespace-pre-wrap break-words text-body_Small text-ink-soft">
                 {open.synopsis}
+              </p>
+            ) : (
+              <p className="text-body_Small text-ink-faint">
+                No description was submitted with this book.
               </p>
             )}
 

@@ -9,7 +9,7 @@ import {
   ID_TYPES,
   MAX_DOCUMENT_BYTES,
 } from '../../services/authors';
-import { formatMoney } from '../../services/billing';
+import { bpsToPercent, formatMoney } from '../../services/billing';
 import {
   ACCEPTED_BOOK_TYPES,
   ACCEPTED_COVER_TYPES,
@@ -70,7 +70,6 @@ function fileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-
 /**
  * An amount, or a visible admission that we cannot read it.
  *
@@ -79,10 +78,38 @@ function fileSize(bytes) {
  * their earnings should be would believe they are selling for nothing; shown
  * "unknown", they know to look again.
  */
-function Money({ amountMinor, currency }) {
+function Money({ amountMinor, currency, deducted = false }) {
   const text = formatMoney(amountMinor, currency);
   if (text === null) return <span className="text-warning">unknown</span>;
-  return <>{text}</>;
+
+  /*
+    The minus belongs to the sentence, not to the number: the amount itself is
+    never negative, and "-₦0" on a free book is a deduction that did not
+    happen. Printed inside, so it cannot outlive an amount we could not read.
+  */
+  return (
+    <>
+      {deducted && Number(amountMinor) > 0 ? '-' : ''}
+      {text}
+    </>
+  );
+}
+
+/**
+ * What the Continue button says while something is going up.
+ *
+ * Progress counts bytes handed to the socket, so it reaches 100% while the
+ * storage host is still writing a 50 MB manuscript. Left reading
+ * "Uploading... 100%" that pause looks exactly like the freeze this step must
+ * never look like, so it says what is actually happening.
+ */
+function uploadLabel(busy, percent) {
+  if (busy === 'saving') return 'Saving…';
+  if (busy !== 'cover' && busy !== 'manuscript') return 'Continue to pricing';
+
+  const what = busy === 'cover' ? 'cover' : 'book';
+  if (percent >= 100) return `Finishing the ${what}…`;
+  return `Uploading the ${what}… ${percent}%`;
 }
 
 /** The step rail across the top. */
@@ -173,6 +200,7 @@ export default function AuthorSetup() {
   const [manuscript, setManuscript] = useState(null);
   const [manuscriptUrl, setManuscriptUrl] = useState('');
   const [bookTitle, setBookTitle] = useState('');
+  const [synopsis, setSynopsis] = useState('');
   const [bookGenre, setBookGenre] = useState('');
   const [bookLanguage, setBookLanguage] = useState('English');
   const [pageCount, setPageCount] = useState('');
@@ -180,6 +208,8 @@ export default function AuthorSetup() {
   // '' | 'cover' | 'manuscript' | 'saving' — also the label on the button.
   const [bookBusy, setBookBusy] = useState('');
   const [bookProgress, setBookProgress] = useState(0);
+  // Held so the author can stop an upload that has stopped moving on its own.
+  const uploadAbort = useRef(null);
 
   // Step 4 — the price
   const [priceText, setPriceText] = useState('');
@@ -244,6 +274,19 @@ export default function AuthorSetup() {
   useEffect(() => {
     load();
   }, [load]);
+
+  /*
+    Errors render above the card, which on a phone is the better part of a
+    screen above the button that caused them -- step 3 is around 1000px tall
+    at 390px wide. Without this, tapping Continue with the page count blank
+    looked like nothing happened at all, and the author tapped again. The
+    `role="alert"` already tells a screen reader; this is for everybody else.
+  */
+  const errorRef = useRef(null);
+  useEffect(() => {
+    if (!error) return;
+    errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error]);
 
   const pickFile = (chosen) => {
     setError('');
@@ -338,8 +381,24 @@ export default function AuthorSetup() {
         everybody else. Sending somebody still in the queue to the upload
         form would be inviting them to fill in a page that cannot be
         submitted, so they go to the last step instead.
+
+        Status is re-read rather than taken from the snapshot this page loaded
+        with, because the save itself can change it: changing a verified
+        author's name sends them back to the queue, which the warning four
+        lines up says out loud. Branching on the stale value walked them into
+        the add-a-book step, a cover, a 40 MB manuscript, and a 403 at the end
+        of it. If the re-read fails they also go to step 5 -- it tells them
+        where they stand and keeps the way back, where the upload form would
+        only waste the uploads.
       */
-      setStep(kyc?.status === 'verified' ? 3 : 5);
+      let fresh = null;
+      try {
+        fresh = await authorsApi.kycStatus();
+        setKyc(fresh);
+      } catch {
+        // Keep the snapshot we have rather than blanking the page around them.
+      }
+      setStep(fresh?.status === 'verified' ? 3 : 5);
     } catch (err) {
       setError(err?.response?.data?.message || 'That could not be saved.');
     } finally {
@@ -405,6 +464,9 @@ export default function AuthorSetup() {
     if (!bookTitle.trim()) return setError('Give the book its title.');
     if (!cover && !coverUrl) return setError('Readers need a cover to recognise the book by.');
     if (!manuscript && !manuscriptUrl) return setError('Choose the book file itself.');
+    if (synopsis.trim().length < 20) {
+      return setError('Say what the book is about, in a sentence or two. A person reads this.');
+    }
 
     const pages = Number(pageCount);
     if (!Number.isInteger(pages) || pages < 1) {
@@ -412,12 +474,16 @@ export default function AuthorSetup() {
     }
 
     setError('');
+    const controller = new AbortController();
+    uploadAbort.current = controller;
     try {
       let coverAt = coverUrl;
       if (!coverAt) {
         setBookBusy('cover');
         setBookProgress(0);
-        coverAt = await authorListingApi.uploadCover(cover, setBookProgress);
+        coverAt = await authorListingApi.uploadCover(cover, setBookProgress, {
+          signal: controller.signal,
+        });
         setCoverUrl(coverAt);
       }
 
@@ -425,17 +491,38 @@ export default function AuthorSetup() {
       if (!fileAt) {
         setBookBusy('manuscript');
         setBookProgress(0);
-        fileAt = await authorListingApi.uploadManuscript(manuscript, setBookProgress);
+        fileAt = await authorListingApi.uploadManuscript(manuscript, setBookProgress, {
+          signal: controller.signal,
+        });
         setManuscriptUrl(fileAt);
       }
 
       setBookBusy('saving');
-      const book = await authorListingApi.create({
-        title: bookTitle.trim(),
-        coverImageUrl: coverAt,
-        fileUrl: fileAt,
-        pages,
-      });
+      let book = null;
+      let failure = null;
+      try {
+        book = await authorListingApi.create({
+          title: bookTitle.trim(),
+          coverImageUrl: coverAt,
+          fileUrl: fileAt,
+          pages,
+        });
+      } catch (createErr) {
+        failure = createErr;
+      }
+
+      /*
+        A lost answer is not a failed write.
+
+        `create` is not idempotent, so retrying after a 504 from a proxy or a
+        handover off mobile data makes a second book out of the same two
+        files, and the review queue then carries the same title twice with a
+        listing attached to only one of them. The manuscript URL is minted per
+        upload, so a book already carrying it is the book that POST made.
+      */
+      if (!book?._id) {
+        book = await authorListingApi.findByFileUrl(fileAt).catch(() => null);
+      }
 
       /*
         No id, no pricing step. A listing is submitted against a book id, so
@@ -443,11 +530,20 @@ export default function AuthorSetup() {
         and then fail on "book not found" at the last click, with the upload
         already done and nothing to point at.
       */
-      if (!book?._id) throw new Error('That book was saved without an id. Try again.');
+      if (!book?._id) {
+        throw failure ?? new Error('That book was saved without an id. Try again.');
+      }
 
       setBookId(book._id);
       setStep(4);
     } catch (err) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        // Their own doing, so not an error line. Nothing they chose is lost,
+        // and a cover that already finished stays uploaded.
+        toast.info('Upload stopped. Your cover, your file and your details are still here.');
+        return;
+      }
+
       setError(
         err?.response?.data?.message ||
           err?.response?.data?.error ||
@@ -458,6 +554,7 @@ export default function AuthorSetup() {
           'That book could not be saved. Try again.',
       );
     } finally {
+      uploadAbort.current = null;
       setBookBusy('');
       setBookProgress(0);
     }
@@ -476,6 +573,7 @@ export default function AuthorSetup() {
     if (step !== 4 || priceMinor === null) {
       setSplit(null);
       setSplitError('');
+      setSplitLoading(false);
       return undefined;
     }
 
@@ -505,7 +603,16 @@ export default function AuthorSetup() {
             'We could not work out your share just now. Your price is still fine to save.',
         );
       } finally {
-        if (!controller.signal.aborted) setSplitLoading(false);
+        /*
+          Unconditional. This used to be guarded on `!controller.signal
+          .aborted`, which latched the flag on forever whenever a request was
+          aborted with nothing following it: clear the price box while an
+          answer is in flight and the panel read "Working out your share…"
+          against an empty field for the rest of the session, with the
+          "enter a price" line unreachable. A later request sets it true again
+          before it matters.
+        */
+        setSplitLoading(false);
       }
     }, 400);
 
@@ -525,6 +632,7 @@ export default function AuthorSetup() {
     try {
       await authorListingApi.submit({
         bookId,
+        synopsis: synopsis.trim(),
         genre: bookGenre || undefined,
         language: bookLanguage || undefined,
         priceMinor,
@@ -557,11 +665,15 @@ export default function AuthorSetup() {
     setManuscript(null);
     setManuscriptUrl('');
     setBookTitle('');
+    setSynopsis('');
     setBookGenre('');
     setPageCount('');
     setPriceText('');
     setSplit(null);
     setSplitError('');
+    // Left behind, this followed the author into the next book as a pricing
+    // panel stuck on "Working out your share...".
+    setSplitLoading(false);
     setFreePreview(false);
     setError('');
     setStep(3);
@@ -591,6 +703,7 @@ export default function AuthorSetup() {
 
       {error && (
         <p
+          ref={errorRef}
           role="alert"
           className="rounded-lg border border-danger/30 bg-danger/10 p-4 text-body_Medium text-danger"
         >
@@ -668,9 +781,12 @@ export default function AuthorSetup() {
                           setDocumentKey('');
                         }}
                         aria-label="Remove this file"
-                        /* -m-2/p-2 keeps the hit area at 44px without growing
-                           the icon, per the codebase's own touch guidance. */
-                        className="-m-2 shrink-0 rounded-full p-2 text-ink-faint hover:text-ink"
+                        /* A 44px box round a 16px icon. This was -m-2/p-2,
+                           which is a 32px target -- the comment claimed 44 and
+                           the codebase's own guidance says half of 44 is under
+                           what a finger needs. The negative margin keeps the
+                           row the height the filename gives it. */
+                        className="-m-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-faint hover:text-ink"
                       >
                         <FiX size={16} />
                       </button>
@@ -814,7 +930,7 @@ export default function AuthorSetup() {
                             on ? current.filter((item) => item !== genre) : [...current, genre],
                           )
                         }
-                        className={`h-9 rounded-full border px-4 text-label_Medium transition-colors ${
+                        className={`h-11 rounded-full border px-4 text-label_Medium transition-colors ${
                           on
                             ? 'border-brand bg-brand/10 font-semibold text-brand'
                             : 'border-line text-ink-soft hover:text-ink'
@@ -919,6 +1035,27 @@ export default function AuthorSetup() {
                 />
               </label>
 
+              {/*
+                Required, not optional. A reviewer is asked to commit ReadHub
+                to paying a share of every sale, and without this the only
+                things on their screen are a title, a thumbnail, a genre and a
+                page count. It is also the first thing a reader reads.
+              */}
+              <label className="flex flex-col gap-1">
+                <span className="text-label_Medium text-ink-soft">What is it about?</span>
+                <textarea
+                  value={synopsis}
+                  onChange={(event) => setSynopsis(event.target.value)}
+                  rows={4}
+                  placeholder="A year in a Jos family, told through the harmattan that closes the school."
+                  className="rounded-lg border border-line bg-surface p-3 text-body_Medium text-ink outline-none focus:border-brand"
+                />
+                <span className="text-label_Small text-ink-faint">
+                  Readers see this on the book&apos;s page, and the person reviewing your listing
+                  reads it too.
+                </span>
+              </label>
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="flex min-w-0 flex-col gap-1">
                   <span className="text-label_Medium text-ink-soft">Genre</span>
@@ -989,7 +1126,9 @@ export default function AuthorSetup() {
                           setManuscriptUrl('');
                         }}
                         aria-label="Remove this file"
-                        className="-m-2 shrink-0 rounded-full p-2 text-ink-faint hover:text-ink"
+                        /* 44px, like its twin on step one: this is the step
+                           where a mistap costs a whole re-upload. */
+                        className="-m-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-faint hover:text-ink"
                       >
                         <FiX size={16} />
                       </button>
@@ -1044,14 +1183,28 @@ export default function AuthorSetup() {
                 className="h-11 rounded-full text-label_Large font-semibold text-white disabled:opacity-60"
                 style={{ backgroundColor: 'var(--brand-500)' }}
               >
-                {bookBusy === 'cover'
-                  ? `Uploading the cover… ${bookProgress}%`
-                  : bookBusy === 'manuscript'
-                    ? `Uploading the book… ${bookProgress}%`
-                    : bookBusy === 'saving'
-                      ? 'Saving…'
-                      : 'Continue to pricing'}
+                {uploadLabel(bookBusy, bookProgress)}
               </button>
+
+              {/*
+                The way out of an upload that has stopped moving.
+
+                Everything on this step is disabled while bytes are going up,
+                and a mobile connection that dies without closing the socket
+                leaves the PUT hanging, so the only escape used to be a reload
+                -- which threw away the title, the page count, both file
+                choices and a cover that had already finished. Stopping keeps
+                all of it.
+              */}
+              {(bookBusy === 'cover' || bookBusy === 'manuscript') && (
+                <button
+                  type="button"
+                  onClick={() => uploadAbort.current?.abort()}
+                  className="h-11 self-center rounded-full border border-line px-5 text-label_Large font-semibold text-ink-soft"
+                >
+                  Stop this upload
+                </button>
+              )}
 
               {/*
                 The escape. Nothing has been created at this point, so it
@@ -1128,30 +1281,28 @@ export default function AuthorSetup() {
                     <div className="flex items-baseline justify-between gap-3">
                       <dt className="text-label_Medium text-ink-soft">
                         ReadHub commission
-                        {Number.isFinite(Number(split.commissionBps)) && (
+                        {/* Null, not 0%, when no rate came back: see
+                            `bpsToPercent`. "(0%)" beside a commission amount
+                            would tell the author they keep every naira. */}
+                        {bpsToPercent(split.commissionBps) !== null && (
                           <span className="text-ink-faint">
                             {' '}
-                            ({Number(split.commissionBps) / 100}%)
+                            ({bpsToPercent(split.commissionBps)}%)
                           </span>
                         )}
                       </dt>
                       <dd className="text-label_Medium text-ink">
-                        {/* The minus belongs to the sentence, not the number:
-                            the amount itself is never negative, and it is not
-                            printed at all when we cannot read it. */}
-                        {split.commissionMinor > 0 && formatMoney(split.commissionMinor, split.currency) !== null
-                          ? '-'
-                          : ''}
-                        <Money amountMinor={split.commissionMinor} currency={split.currency} />
+                        <Money
+                          amountMinor={split.commissionMinor}
+                          currency={split.currency}
+                          deducted
+                        />
                       </dd>
                     </div>
                     <div className="flex items-baseline justify-between gap-3 border-t border-line pt-2">
                       <dt className="text-label_Medium text-ink-soft">You earn per sale</dt>
                       <dd className="text-tittle_Medium font-bold text-success">
-                        <Money
-                          amountMinor={split.authorEarningsMinor}
-                          currency={split.currency}
-                        />
+                        <Money amountMinor={split.authorEarningsMinor} currency={split.currency} />
                       </dd>
                     </div>
                   </dl>
@@ -1196,9 +1347,11 @@ export default function AuthorSetup() {
                     freePreview ? 'bg-brand' : 'border border-line bg-surface-variant'
                   }`}
                 >
-                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ${
+                  <span
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ${
                       freePreview ? 'left-[1.375rem]' : 'left-0.5'
-                    }`} />
+                    }`}
+                  />
                 </button>
               </div>
 

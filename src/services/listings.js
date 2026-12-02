@@ -34,6 +34,16 @@ export const ACCEPTED_BOOK_TYPES = [
 export const ACCEPTED_COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /**
+ * How long an upload may move no bytes before we call the connection dead.
+ *
+ * Not a deadline on the request. A 50 MB manuscript over Nigerian mobile data
+ * is an honest several minutes, and cutting that off would fail uploads that
+ * were working. What has to be caught is the stream that stops without the
+ * socket ever closing.
+ */
+const UPLOAD_STALL_MS = 45_000;
+
+/**
  * Naira as a person types it, into whole kobo.
  *
  * Done on the string rather than with `Math.round(Number(text) * 100)`,
@@ -62,13 +72,6 @@ export function nairaToMinor(input) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-/** Kobo back into the text an author edits. Whole naira stay whole. */
-export function minorToNaira(amountMinor) {
-  const minor = Number(amountMinor);
-  if (!Number.isFinite(minor)) return '';
-  return minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2);
-}
-
 /**
  * Puts a file in storage and hands back the URL the book will carry.
  *
@@ -78,32 +81,79 @@ export function minorToNaira(amountMinor) {
  * both leak it somewhere it does not belong and break the presigned
  * signature.
  */
-async function putSignedFile(signatureEndpoint, file, onProgress) {
+async function putSignedFile(signatureEndpoint, file, onProgress, { signal } = {}) {
   const contentType = file?.type || 'application/octet-stream';
   const ext = (file?.name?.split('.').pop() || contentType.split('/')[1] || '').toLowerCase();
 
-  const { data } = await axiosConfig.get(signatureEndpoint, { params: { ext, contentType } });
+  const { data } = await axiosConfig.get(signatureEndpoint, {
+    params: { ext, contentType },
+    signal,
+  });
   if (!data?.uploadUrl) throw new Error('Storage did not give us anywhere to put that.');
 
-  await axios.put(data.uploadUrl, file, {
-    headers: { 'Content-Type': contentType },
-    withCredentials: false,
-    onUploadProgress: (event) => {
-      if (!onProgress || !event.total) return;
-      onProgress(Math.round((event.loaded / event.total) * 100));
-    },
-  });
+  /*
+    The caller's cancel and our own stall watch, on one controller.
+
+    A dropped mobile connection does not always close the socket -- the lift,
+    the tunnel, the carrier timing out its NAT entry -- and the PUT then never
+    settles. axios has no timeout by default, so the upload step sat at 62%
+    with every control on the form disabled and only a page reload to escape,
+    which threw away the title, the page count and the cover already uploaded.
+  */
+  const controller = new AbortController();
+  const passOnAbort = () => controller.abort();
+  signal?.addEventListener('abort', passOnAbort);
+
+  let stalled = false;
+  let watchdog = null;
+  const watch = () => {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      stalled = true;
+      controller.abort();
+    }, UPLOAD_STALL_MS);
+  };
+
+  try {
+    watch();
+    await axios.put(data.uploadUrl, file, {
+      headers: { 'Content-Type': contentType },
+      withCredentials: false,
+      signal: controller.signal,
+      onUploadProgress: (event) => {
+        /*
+          Progress counts bytes handed to the socket, so it reaches 100% while
+          the storage host is still writing a 50 MB manuscript. Waiting on the
+          host is not a stalled connection, so the watch stops there rather
+          than cutting off an upload that is working.
+        */
+        if (event.total && event.loaded >= event.total) clearTimeout(watchdog);
+        else watch();
+
+        if (!onProgress || !event.total) return;
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      },
+    });
+  } catch (err) {
+    // A cancel the author did not ask for needs a sentence they can act on.
+    if (stalled)
+      throw new Error('That upload stopped moving. Check your connection and try again.');
+    throw err;
+  } finally {
+    clearTimeout(watchdog);
+    signal?.removeEventListener('abort', passOnAbort);
+  }
 
   return data.publicUrl;
 }
 
 export const authorListingApi = {
-  uploadCover(file, onProgress) {
-    return putSignedFile(apiEndpoints.CLOUDINARY_SIGNATURE, file, onProgress);
+  uploadCover(file, onProgress, options) {
+    return putSignedFile(apiEndpoints.CLOUDINARY_SIGNATURE, file, onProgress, options);
   },
 
-  uploadManuscript(file, onProgress) {
-    return putSignedFile(apiEndpoints.BOOK_FILE_SIGNATURE, file, onProgress);
+  uploadManuscript(file, onProgress, options) {
+    return putSignedFile(apiEndpoints.BOOK_FILE_SIGNATURE, file, onProgress, options);
   },
 
   /**
@@ -123,6 +173,25 @@ export const authorListingApi = {
       pages,
     });
     return data?.book ?? data;
+  },
+
+  /**
+   * The book an earlier `create` made from this same uploaded file, if any.
+   *
+   * `create` is not idempotent, and a POST whose answer is lost on the way
+   * back -- a 504 from a proxy, a handover off mobile data -- has still
+   * created the book. Retrying blind makes a second one, and the review queue
+   * then shows two identical pending listings for one title, one of which no
+   * listing is ever attached to and which sits in "Waiting" forever.
+   *
+   * The storage URL is minted per upload, so it names the book that POST made
+   * exactly. Looking before retrying is the whole fix.
+   */
+  async findByFileUrl(fileUrl) {
+    if (!fileUrl) return null;
+    const { data } = await axiosConfig.get(apiEndpoints.BOOKS);
+    const rows = Array.isArray(data) ? data : (data?.books ?? []);
+    return rows.find((book) => book?.fileUrl === fileUrl) ?? null;
   },
 
   /**
@@ -147,22 +216,17 @@ export const authorListingApi = {
    * A draft is never shown to a reviewer, so "Save as draft" is genuinely a
    * way to stop for the day rather than a quieter kind of submission.
    */
-  async submit({
-    bookId,
-    synopsis,
-    genre,
-    language,
-    readingLevel,
-    priceMinor,
-    currency = 'NGN',
-    draft = false,
-  }) {
+  async submit({ bookId, synopsis, genre, language, priceMinor, currency = 'NGN', draft = false }) {
+    /*
+      No `readingLevel`. The server accepts one, nothing in the product sets
+      one, and a parameter that only ever travels as undefined reads to the
+      next person like a field somebody forgot to wire up.
+    */
     const { data } = await axiosConfig.post(apiEndpoints.AUTHOR_BOOKS, {
       bookId,
       synopsis,
       genre,
       language,
-      readingLevel,
       priceMinor,
       currency,
       draft,
@@ -182,7 +246,6 @@ export const bookReviewApi = {
       page: data?.page ?? 1,
       total: data?.total ?? 0,
       totalPages: data?.totalPages ?? 1,
-      commissionBps: data?.commissionBps,
     };
   },
 

@@ -107,7 +107,14 @@ export default function AdminShell({ title, children, actions }) {
 
           <nav className="flex flex-col gap-1">
             {NAV.map((item) => {
-              const active = location.pathname.startsWith(item.to);
+              /*
+                A prefix match marks two entries at once: '/admin/books-review'
+                starts with '/admin/books', so both lit up and both claimed
+                aria-current="page", which a screen reader reads out as two
+                current pages in one nav. The separator has to be there.
+              */
+              const active =
+                location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
 
               return (
                 <Link
