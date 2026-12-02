@@ -56,8 +56,27 @@ export const apiEndpoints = {
   AUTHOR_KYC: 'authors/me/kyc',
   AUTHOR_KYC_UPLOAD: 'authors/me/kyc/upload',
 
+  /*
+    What a price leaves the author, worked out by the server.
+
+    Deliberately a round trip rather than arithmetic in the pricing screen.
+    The split is one half of a deal with the author, so the figure they agree
+    to has to be the figure the server produced -- a copy of the rule in the
+    browser drifts from it the first time the rate changes, and the author is
+    then reading a promise nobody made.
+  */
+  AUTHOR_PRICING: 'authors/me/pricing',
+  AUTHOR_BOOKS: 'authors/me/books',
+
   // Reviewing them. Opening a document is its own audited request.
   ADMIN_AUTHOR_KYC: 'admin/authors/kyc',
+
+  /*
+    The listing queue. Separate from ADMIN_BOOKS above, which is the library
+    as a whole: this one is only books waiting on, or already given, a human
+    decision about going on sale.
+  */
+  ADMIN_BOOK_LISTINGS: 'admin/books/listings',
   REGISTER: 'auth/register',
   REFRESH_TOKEN: 'auth/refresh',
   LOGOUT: 'auth/logout',
@@ -78,6 +97,9 @@ export const apiEndpoints = {
   BOOK_GOAL: 'book/goal',
   BOOKS: 'book',
   BOOK_BY_ID: 'book',
+  BOOK_UPLOAD: 'book/upload',
+  // A presigned PUT for the manuscript itself, mirroring the image one above.
+  BOOK_FILE_SIGNATURE: '/cloudinary-signature/pdf',
 
   // Reading groups. Any reader can create one; joining is done by presenting
   // a code, which is what makes being visible to a group a choice.
