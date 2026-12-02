@@ -3,6 +3,7 @@ import { FiAlertCircle, FiCheckCircle, FiClock } from 'react-icons/fi';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { billingApi } from '../../services/billing';
+import { refreshBillingSummary } from '../../services/billingSummary';
 
 /**
  * Where the browser lands back from Flutterwave.
@@ -102,6 +103,15 @@ export default function BillingReturn() {
           } catch {
             /* nothing to clean up */
           }
+          /*
+            The cached answer is now wrong, and this is the one moment we know
+            it. "Start reading" goes to the home screen, and without this the
+            reader who has just paid arrives to find the same upgrade card
+            offering them the plan they are holding the receipt for. Not
+            awaited: the plan is active either way, and the verdict below must
+            not wait on a refresh.
+          */
+          void refreshBillingSummary();
           setState('done');
           return;
         }
