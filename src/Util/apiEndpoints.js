@@ -43,6 +43,21 @@ export const apiEndpoints = {
   BILLING_CONFIRM: 'billing/confirm',
   BILLING_ME: 'billing/me',
   BILLING_CANCEL: 'billing/cancel',
+
+  /*
+    Authors.
+
+    The identity routes deal in object keys, never URLs: `AUTHOR_KYC_UPLOAD`
+    hands back a short-lived presigned PUT the browser writes the document to
+    directly, so the file never passes through our server, and the key it
+    returns is meaningless without credentials.
+  */
+  AUTHOR_ME: 'authors/me',
+  AUTHOR_KYC: 'authors/me/kyc',
+  AUTHOR_KYC_UPLOAD: 'authors/me/kyc/upload',
+
+  // Reviewing them. Opening a document is its own audited request.
+  ADMIN_AUTHOR_KYC: 'admin/authors/kyc',
   REGISTER: 'auth/register',
   REFRESH_TOKEN: 'auth/refresh',
   LOGOUT: 'auth/logout',
