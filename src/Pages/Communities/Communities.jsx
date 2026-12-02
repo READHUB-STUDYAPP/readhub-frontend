@@ -9,6 +9,7 @@ import {
   categoryLabel,
   communitiesApi,
 } from '../../services/communities';
+import UpgradeNudge from '../../Components/UpgradeNudge';
 import { authInputClass } from '../../Util/authStyles';
 
 /**
@@ -89,6 +90,17 @@ export default function Communities() {
           <FiPlus size={20} />
         </button>
       </header>
+
+      {/*
+        The limits in communities belong to the community, not the person, and
+        they bite at the moment somebody tries to add a fourth reading group
+        or change the cover. Saying so here means whoever runs a community
+        knows before they are stopped mid-task.
+      */}
+      <UpgradeNudge
+        message="A plan lets a community run more reading groups and use its own cover."
+        className="-mt-6"
+      />
 
       {/* My Communities */}
       <section className="flex flex-col gap-4">

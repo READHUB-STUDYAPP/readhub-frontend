@@ -7,6 +7,7 @@ import axiosConfig from '../../Util/axiosConfig';
 import { useFiles } from '../../Context/FileContext';
 import ThemeToggle from '../../Components/ThemeToggle';
 import Achievements from '../../Components/Achievements';
+import PlanBadge from '../../Components/PlanBadge';
 
 const Profile = () => {
     const [image, setImage] = useState(null);
@@ -168,8 +169,17 @@ const Profile = () => {
                             </span>
                         </div>
                         <div className="userInfo flex min-w-0 flex-1 flex-col items-start justify-start">
-                            <span className="username w-full truncate text-lg font-medium">
-                                {user ? user.username : 'username'}
+                            {/* The plan sits on the name's own line, because
+                                that is the thing it qualifies. Both can
+                                shrink, so a long username and a long plan
+                                name share the width instead of one of them
+                                running out of the card. Nothing renders here
+                                at all on the free plan. */}
+                            <span className="flex w-full min-w-0 items-center gap-2">
+                                <span className="username min-w-0 truncate text-lg font-medium">
+                                    {user ? user.username : 'username'}
+                                </span>
+                                <PlanBadge />
                             </span>
                             <span
                                 className="useremail w-full truncate text-sm text-ink-soft underline"

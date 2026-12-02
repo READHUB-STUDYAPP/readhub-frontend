@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FiCreditCard } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
 import { billingApi, formatMoney, intervalWords } from '../services/billing';
+import {
+  refreshBillingSummary,
+  useBillingSummary,
+  usePlansOnSale,
+} from '../services/billingSummary';
 
 /**
  * A reader's subscription, in Settings.
@@ -31,17 +36,23 @@ function isPast(iso) {
 export default function SubscriptionCard() {
   const navigate = useNavigate();
 
-  const [summary, setSummary] = useState(null);
   /*
-    Three states, not two. "No plans are on sale" and "we could not ask" look
-    identical in a boolean, and conflating them hides the Renew button from a
-    lapsed subscriber the moment the plans call hiccups.
+    Read through the shared cache rather than asking billing again.
+
+    This card and the plan badge want the same sentence from the same
+    endpoint, and Settings can show both at once. The cache also means the
+    cancel below updates every one of them: the badge beside the reader's name
+    on the home screen comes from the same answer this card just changed.
+
+    Three states for the plans, not two. "No plans are on sale" and "we could
+    not ask" look identical in a boolean, and conflating them hides the Renew
+    button from a lapsed subscriber the moment the plans call hiccups.
   */
-  const [plansState, setPlansState] = useState('unknown');
-  const [loading, setLoading] = useState(true);
+  const { loading: loadingSummary, value: summary } = useBillingSummary();
+  const { loading: loadingPlans, standing: plansState } = usePlansOnSale();
   const [cancelling, setCancelling] = useState(false);
 
-  // Settings is a page people leave quickly; these calls outlive it.
+  // Settings is a page people leave quickly; the cancel call outlives it.
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -49,30 +60,6 @@ export default function SubscriptionCard() {
       alive.current = false;
     };
   }, []);
-
-  const load = useCallback(async () => {
-    try {
-      const [mine, plans] = await Promise.all([
-        billingApi.me(),
-        billingApi
-          .plans('reader')
-          .then((list) => (list.length > 0 ? 'some' : 'none'))
-          .catch(() => 'unknown'),
-      ]);
-      if (!alive.current) return;
-      setSummary(mine?.subscription ?? null);
-      setPlansState(plans);
-    } catch {
-      // Billing being unreachable must not break the settings page.
-      if (alive.current) setSummary(null);
-    } finally {
-      if (alive.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const cancel = async () => {
     const sure = window.confirm(
@@ -83,9 +70,16 @@ export default function SubscriptionCard() {
     setCancelling(true);
     try {
       await billingApi.cancel();
-      if (!alive.current) return;
-      toast.success('Your plan will not renew.');
-      await load();
+      // Said before the refresh, not after it: the cancellation is already
+      // done, and making the confirmation wait on another round trip is how a
+      // reader ends up clicking Cancel a second time.
+      if (alive.current) toast.success('Your plan will not renew.');
+      /*
+        Refreshed whether or not this card is still mounted. The reader may
+        well have navigated away by now, and the stale answer would otherwise
+        keep a badge on screen for a plan that is already winding down.
+      */
+      await refreshBillingSummary();
     } catch (err) {
       if (alive.current) {
         toast.error(err?.response?.data?.message || 'That could not be cancelled just now.');
@@ -95,7 +89,10 @@ export default function SubscriptionCard() {
     }
   };
 
-  if (loading) return null;
+  // Both, not just the subscription: rendering "You are on the free plan"
+  // with a See plans button and then taking it away when the plans turn out
+  // to be empty is worse than a beat of nothing.
+  if (loadingSummary || loadingPlans) return null;
 
   const subscribed = Boolean(summary?.subscribed);
 

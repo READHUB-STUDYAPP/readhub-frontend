@@ -6,6 +6,8 @@ import { useEffect } from "react";
 import { apiEndpoints } from "../Util/apiEndpoints";
 import axiosConfig from "../Util/axiosConfig";
 import LoadingContCard from "../Components/LoadingContCard";
+import PlanBadge from "../Components/PlanBadge";
+import UpgradeNudge from "../Components/UpgradeNudge";
 import { isReading, pageOf } from "../Util/readingProgress";
 
 /**
@@ -205,13 +207,19 @@ const Home = () => {
               />
             )}
           </span>
-          <span className="flex flex-col pl-1 w-fit">
+          {/* min-w-0 so the name and the badge below it can truncate rather
+              than widen this column and push the streak pill off a 390px
+              screen. */}
+          <span className="flex flex-col pl-1 w-fit min-w-0">
             <p className="text-tittle_Small font-medium max-xsm:text-[12px]">
               Welcome back
             </p>
             <p className="text-tittle_Large font-medium max-xsm:text-[17px] leading-7 max-xsm:max-w-20 max-sm:max-w-32 truncate">
               {user ? user.username : "Reader"}
             </p>
+            {/* Under the name rather than beside it: this row already carries
+                the streak pill, and on a phone there is no width left. */}
+            <PlanBadge className="mt-1 max-w-[8rem] self-start" />
           </span>
         </div>
         <div>
@@ -299,6 +307,22 @@ const Home = () => {
           </button>
         ))}
       </div>
+
+      {/*
+        The offer, on the screen everybody opens.
+
+        It disappears entirely for a reader who already subscribes, and for a
+        reader on an instance with nothing on sale -- both decided inside the
+        component, from one cached /billing/me, so no other home-screen state
+        has to know about billing. Its own margins, because it also has to
+        take no space at all when it does not render.
+      */}
+      <UpgradeNudge
+        variant="card"
+        title="Room to grow"
+        message="Everything you read today stays free. A plan lifts the limits on reading buddies, reading groups and books kept offline."
+        className="mx-[16px] mb-5"
+      />
 
       <div className="px-[16px] pb-10">
         <div className="bg-surface px-[16px] min-h-[133px] rounded-[20px] py-[20px] flex flex-col justify-between">
