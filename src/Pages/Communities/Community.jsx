@@ -14,6 +14,7 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
+import CommunityPlanCard from '../../Components/CommunityPlanCard';
 import { categoryLabel, communitiesApi, timeAgo } from '../../services/communities';
 import { EditCommunity, NewChallenge, NewGroup } from './CommunityDialogs';
 import { authInputClass } from '../../Util/authStyles';
@@ -187,7 +188,9 @@ export default function Community() {
       </div>
 
       {tab === 'announcements' && <Announcements communityId={communityId} role={role} />}
-      {tab === 'groups' && <Groups communityId={communityId} role={role} />}
+      {tab === 'groups' && (
+        <Groups communityId={communityId} communityName={community.name} role={role} />
+      )}
       {tab === 'challenges' && <Challenges communityId={communityId} role={role} />}
       {tab === 'activities' && <Activities communityId={communityId} />}
       {tab === 'members' && <Members communityId={communityId} role={role} />}
@@ -411,7 +414,7 @@ function Compose({ communityId, onClose, onPosted }) {
 
 /* ---------------------------------------------------------------- groups */
 
-function Groups({ communityId, role }) {
+function Groups({ communityId, communityName, role }) {
   const navigate = useNavigate();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -429,27 +432,25 @@ function Groups({ communityId, role }) {
   if (loading) return <Skeleton rows={2} />;
 
   /*
-    No upgrade nudge on this tab, and that is a decision rather than an
-    oversight.
+    The offer that belongs to this tab, now that there is one to make.
 
     `communities.unlimitedGroups` is the ceiling that bites here, and the
-    server weighs it against `{ subjectType: 'community' }` — it belongs to
-    this community, not to the moderator looking at it. `UpgradeNudge` sells
-    what `/plans` can sell, which is a reader plan bought with
-    `payerType: 'user'`, and no amount of that lifts a community's ceiling.
-    An offer here would take an owner's money and change nothing they came to
-    change, which is worse than no offer at all.
+    server weighs it against the community rather than against the moderator
+    looking at it — which is why there was nothing to put here until the
+    community audience could actually be bought. `CommunityPlanCard` reads
+    that community's own standing and shows a button only to the owner, who is
+    the only person the server will let pay.
 
-    The refusal itself does still reach them: `groupsApi` goes through the
-    shared instance, so a 402 is published by the interceptor and the root
-    prompt says, in the server's own words, that this community has reached
-    its groups. That is the honest half — being told why, without being sold
-    a cure that is not one. A real offer here waits on a community-scoped
-    checkout, which the client does not have.
+    Quiet, and silent when there is nothing honest to say: a community already
+    on a plan is not being sold one, and neither is anybody when no community
+    plans are on sale. Somebody who opened this tab came to find a book to
+    read with people.
   */
 
   return (
     <div className="flex flex-col gap-4">
+      <CommunityPlanCard communityId={communityId} communityName={communityName} variant="quiet" />
+
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-tittle_Large font-bold text-ink">
           {groups.length} Reading {groups.length === 1 ? 'Group' : 'Groups'}
@@ -1078,6 +1079,17 @@ function About({ community, onChanged, role }) {
           </p>
         )}
       </section>
+
+      {/*
+        What this community is on, and how to change it.
+
+        Here rather than on Groups because it is a fact about the community in
+        the same way its category and its member count are, and because it is
+        where an owner looks when they want to manage rather than when they
+        want to read. The offer on the Groups tab is the other half: that one
+        catches somebody at the moment the ceiling bites.
+      */}
+      <CommunityPlanCard communityId={community._id} communityName={community.name} />
 
       <div className="grid grid-cols-2 gap-4">
         <Fact label="Category" value={categoryLabel(community.category)} />

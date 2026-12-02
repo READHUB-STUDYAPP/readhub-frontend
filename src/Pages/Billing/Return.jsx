@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { FiAlertCircle, FiCheckCircle, FiClock } from 'react-icons/fi';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { billingApi } from '../../services/billing';
+import {
+  billingApi,
+  plansPath,
+  readCheckoutSubject,
+  rememberCheckoutSubject,
+} from '../../services/billing';
 import { refreshBillingSummary } from '../../services/billingSummary';
 
 /**
@@ -19,6 +24,13 @@ import { refreshBillingSummary } from '../../services/billingSummary';
  * minutes. Telling somebody their payment failed during that window would be
  * a lie that costs us a customer — and worse, invites them to pay again. So
  * pending says "still confirming", never "failed", and the page keeps asking.
+ *
+ * The verdict is the same whoever paid, because the server is asked the same
+ * question either way. What a community purchase changes is only where
+ * somebody is offered to go afterwards: an owner who has just lifted their
+ * community's ceiling wants to be back in that community, not on the home
+ * screen. `/billing/confirm` answers with a status and nothing else, so that
+ * is read from where the plans page parked it rather than inferred here.
  */
 
 /**
@@ -67,6 +79,17 @@ export default function BillingReturn() {
     }
   })();
 
+  /*
+    Who the payment was for, read once.
+
+    Lazily, and held: it is cleared below when the payment lands, and a value
+    re-read from storage after that would be gone just as the screen needs it
+    to label the way back. Only trusted alongside a reference — on its own it
+    could be left over from an earlier checkout entirely.
+  */
+  const [boughtFor] = useState(readCheckoutSubject);
+  const community = txRef && boughtFor?.communityId ? boughtFor : null;
+
   const [state, setState] = useState(txRef ? 'checking' : 'noref');
   const [aside, setAside] = useState('');
 
@@ -103,6 +126,8 @@ export default function BillingReturn() {
           } catch {
             /* nothing to clean up */
           }
+          // Settled, so it must not steer the next checkout's return.
+          rememberCheckoutSubject(null);
           /*
             The cached answer is now wrong, and this is the one moment we know
             it. "Start reading" goes to the home screen, and without this the
@@ -169,7 +194,14 @@ export default function BillingReturn() {
       Icon: FiCheckCircle,
       tone: 'text-success',
       title: 'You are all set',
-      body: 'Your plan is active and everything it includes is available now.',
+      /*
+        A community that had lapsed had its extra reading groups locked, never
+        deleted, and this is the moment that lock lifts. Said plainly, because
+        an owner who paid to get them back should not have to go and check.
+      */
+      body: community
+        ? 'This community\u2019s plan is active. Everything it includes \u2014 including any reading groups that were locked \u2014 is available now.'
+        : 'Your plan is active and everything it includes is available now.',
     },
     slow: {
       Icon: FiClock,
@@ -225,10 +257,18 @@ export default function BillingReturn() {
       </div>
 
       <div className="flex w-full flex-col-reverse gap-2 pt-2 sm:w-auto sm:flex-row">
+        {/* Back to the plans that were actually being bought, not the
+            reader ones. */}
         {state === 'rejected' && (
           <button
             type="button"
-            onClick={() => navigate('/plans')}
+            onClick={() =>
+              navigate(
+                plansPath(
+                  community ? { subjectType: 'community', subjectId: community.communityId } : null,
+                ),
+              )
+            }
             className="h-11 rounded-full border border-line px-5 text-label_Large text-ink-soft"
           >
             Back to plans
@@ -238,11 +278,17 @@ export default function BillingReturn() {
         {state !== 'checking' && (
           <button
             type="button"
-            onClick={() => navigate('/home')}
+            onClick={() => navigate(community ? `/communities/${community.communityId}` : '/home')}
             className="h-11 rounded-full px-6 text-label_Large font-semibold text-white"
             style={{ backgroundColor: 'var(--brand-500)' }}
           >
-            {state === 'done' ? 'Start reading' : 'Go to ReadHub'}
+            {community
+              ? community.communityName
+                ? `Back to ${community.communityName}`
+                : 'Back to the community'
+              : state === 'done'
+                ? 'Start reading'
+                : 'Go to ReadHub'}
           </button>
         )}
       </div>
