@@ -149,12 +149,21 @@ export const buddiesApi = {
   },
 };
 
-/** The tabs above Discover. */
+/**
+ * The tabs above Discover.
+ *
+ * `advanced` marks the three the server refuses with a 402 unless the reader
+ * has `buddies.advancedFilters`; the recommended list is free and always
+ * will be, since refusing it would mean selling Reading Buddy rather than
+ * selling the narrowings. The flag lives on the list rather than as a set in
+ * the screen so the pill that has to look locked and the request that would
+ * be refused cannot drift apart.
+ */
 export const DISCOVER_FILTERS = [
   { value: 'recommended', label: 'Recommended' },
-  { value: 'same-book', label: 'Same book' },
-  { value: 'same-goal', label: 'Same goal' },
-  { value: 'same-genre', label: 'Shared taste' },
+  { value: 'same-book', label: 'Same book', advanced: true },
+  { value: 'same-goal', label: 'Same goal', advanced: true },
+  { value: 'same-genre', label: 'Shared taste', advanced: true },
 ];
 
 /** Why someone wants a buddy, in words a student would use. */
