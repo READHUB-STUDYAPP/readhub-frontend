@@ -244,7 +244,7 @@ export default function SubscriptionCard() {
               type="button"
               onClick={cancel}
               disabled={cancelling}
-              className="self-start text-label_Large font-semibold text-danger disabled:opacity-60"
+              className="h-11 self-start text-label_Large font-semibold text-danger disabled:opacity-60"
             >
               {cancelling ? 'Cancelling…' : 'Cancel subscription'}
             </button>

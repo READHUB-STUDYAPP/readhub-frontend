@@ -21,6 +21,17 @@ import { billingApi } from './billing';
  * is about to take somebody's money and is entitled to a fresh read; this
  * layer is for the decorative and advisory callers, which are the ones that
  * multiply.
+ *
+ * It holds exactly one answer, and that answer is the signed-in reader's.
+ * `GET /billing/me` now answers for a community as well, but a community's
+ * standing is read where it is shown — `CommunityPlanCard` asks for it per
+ * community and keeps nothing — rather than being fitted into this one slot.
+ * A reader belongs to any number of communities, so one cached answer serving
+ * all of them is not a cache, it is a race; and the half of it that would hurt
+ * is silent, because a community's live plan read as the reader's own would
+ * tell `useCanOfferUpgrade` the reader already pays and quietly switch off
+ * every offer on every screen. The guard in `ensureSummary` is the belt to
+ * that reasoning's braces.
  */
 
 /* ----------------------------------------------------------------- state */
@@ -149,6 +160,29 @@ function ensureSummary() {
     .me()
     .then((data) => {
       if (attempt !== summaryAttempt) return;
+
+      /*
+        A guard against a future, not against a present.
+
+        Nothing can reach this today: the only call is `billingApi.me()` with
+        no arguments, which sends `payerType: 'user'`, so `subjectType` always
+        comes back `'user'`. It is kept because the day somebody passes a
+        subject here the failure is silent — a community's live plan read as
+        the reader's own tells `useCanOfferUpgrade` the reader already pays,
+        and every upgrade offer on every screen quietly goes away.
+
+        Firing is not free either, which is the other reason to want it
+        unreachable rather than merely present: it publishes `known: false`
+        and drops the held request, so the next screen asks again, gets the
+        same community answer, and asks again — honest about having no answer,
+        and never getting one.
+      */
+      if (data?.subjectType && data.subjectType !== 'user') {
+        summaryRequest = null;
+        publish({ subscription: { loading: false, known: false, value: null } });
+        return;
+      }
+
       publish({
         subscription: { loading: false, known: true, value: data?.subscription ?? null },
       });
@@ -276,11 +310,13 @@ export function usePlansOnSale() {
  * noticed their money, and a nudge pointing at a plans page with nothing on
  * it is a dead end.
  *
- * Note the subject this speaks for. It asks `plans('reader')`, and `/plans`
- * checks out with `payerType: 'user'`, so a yes means "there is a plan this
- * *person* can buy for themselves". A limit the server weighs against a
- * community rather than against a person is not something this can offer, and
- * a surface about those limits must not use this hook to sell them.
+ * Note the subject this speaks for. It asks `plans('reader')` and weighs the
+ * reader's own standing, so a yes means "there is a plan this *person* can buy
+ * for themselves". A limit the server weighs against a community is a
+ * different subject, a different plan audience and a different buyer — only an
+ * owner may commit a community to a payment — so a surface about those limits
+ * asks `CommunityPlanCard` instead. Answering both from here would mean one
+ * yes standing for two unrelated questions.
  */
 export function useCanOfferUpgrade() {
   const subscription = useBillingSummary();
