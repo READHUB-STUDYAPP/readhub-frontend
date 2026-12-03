@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { toast } from "react-toastify";
@@ -25,8 +25,25 @@ const Signup = () => {
   */
   const [params] = useSearchParams();
   const asked = params.get("as");
-  const accountKind = ["student", "reader", "author"].includes(asked) ? asked : "student";
+  const KINDS = ["student", "reader", "author"];
+  const accountKind = KINDS.includes(asked) ? asked : "student";
   const asAuthor = accountKind === "author";
+
+  /*
+    Nobody reaches this form without having answered the question first.
+
+    The fork lives at `/get-started` and every button now goes through it --
+    but an old link, a bookmark or a typed URL still arrives here, and this
+    page quietly treated that as "student". So somebody who meant to sign up
+    as an author got a reader's account and no sign that a choice had been
+    made for them, which is how the fork came to be deployed and invisible
+    for weeks. Sent back to the question instead; `replace` so Back goes to
+    where they actually came from rather than bouncing between the two.
+  */
+  useEffect(() => {
+    if (!KINDS.includes(asked)) navigate("/get-started", { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
 
   // Authors agree to terms about selling; readers have nothing extra to agree to.
   const [agreedToAuthorTerms, setAgreedToAuthorTerms] = useState(false);

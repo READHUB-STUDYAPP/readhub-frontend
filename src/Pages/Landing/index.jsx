@@ -420,7 +420,7 @@ export default function Landing() {
             <Link to="/login" className="lp-nav__login">
               Log in
             </Link>
-            <Link to="/signup" className="lp-btn lp-btn--primary lp-btn--sm">
+            <Link to="/get-started" className="lp-btn lp-btn--primary lp-btn--sm">
               Get started <Arrow />
             </Link>
           </div>
@@ -454,7 +454,7 @@ export default function Landing() {
                 <Link to="/login" className="lp-btn lp-btn--ghost">
                   Log in
                 </Link>
-                <Link to="/signup" className="lp-btn lp-btn--primary">
+                <Link to="/get-started" className="lp-btn lp-btn--primary">
                   Get started <Arrow />
                 </Link>
               </div>
@@ -486,7 +486,7 @@ export default function Landing() {
                 </p>
 
                 <div className="lp-hero__ctas lp-reveal" style={{ '--d': '210ms' }}>
-                  <Link to="/signup" className="lp-btn lp-btn--primary">
+                  <Link to="/get-started" className="lp-btn lp-btn--primary">
                     Get started for free <Arrow />
                   </Link>
                   <button
@@ -593,7 +593,7 @@ export default function Landing() {
             </ol>
 
             <div className="lp-steps__cta lp-reveal" style={{ '--d': '220ms' }}>
-              <Link to="/signup" className="lp-btn lp-btn--primary">
+              <Link to="/get-started" className="lp-btn lp-btn--primary">
                 Start your reading journey <Arrow />
               </Link>
             </div>
@@ -662,7 +662,7 @@ export default function Landing() {
                 </ul>
 
                 <div className="lp-reveal" style={{ '--d': '240ms' }}>
-                  <Link to="/signup" className="lp-btn lp-btn--primary">
+                  <Link to="/get-started" className="lp-btn lp-btn--primary">
                     Join our community <Arrow />
                   </Link>
                 </div>
@@ -694,7 +694,7 @@ export default function Landing() {
                 </ul>
 
                 <div className="lp-reveal" style={{ '--d': '240ms' }}>
-                  <Link to="/signup" className="lp-btn lp-btn--white">
+                  <Link to="/get-started" className="lp-btn lp-btn--white">
                     Find your reading buddy <Arrow />
                   </Link>
                 </div>
@@ -870,7 +870,7 @@ export default function Landing() {
                 </p>
 
                 <div className="lp-cta__actions">
-                  <Link to="/signup" className="lp-btn lp-btn--white">
+                  <Link to="/get-started" className="lp-btn lp-btn--white">
                     Join ReadHub today <Arrow />
                   </Link>
                   <Link to="/login" className="lp-btn lp-btn--onblue">
