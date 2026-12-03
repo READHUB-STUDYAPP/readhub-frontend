@@ -1442,6 +1442,24 @@ export default function AuthorSetup() {
                 </button>
               )}
 
+              {/*
+                  Where the money from those books ends up.
+
+                  Also a row on the profile, which is where somebody goes
+                  looking for it later. It is repeated here because this is
+                  the screen an author is on the moment a book goes on sale,
+                  and that is the moment the question first occurs to them.
+              */}
+              {verified && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/author/wallet')}
+                  className="h-11 rounded-full border border-line px-6 text-label_Large font-semibold text-ink"
+                >
+                  See your earnings
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => navigate('/profile')}

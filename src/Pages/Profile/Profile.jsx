@@ -373,6 +373,41 @@ const Profile = () => {
                             />
                         </div>
                     </div>
+                    {/*
+                        Earnings, beside Publishing rather than buried inside
+                        it.
+
+                        The setup screen is a five-step wizard that opens on
+                        whichever step the author has not finished, so a
+                        verified author arrives at "add a book" -- and a link
+                        to their money parked somewhere inside that flow is a
+                        link most of them would never meet. This is the row
+                        somebody comes looking for when the question is "what
+                        have I made?", so it is a row.
+
+                        Shown to everybody, like Publishing above it: the
+                        wallet itself answers a reader with the reason they
+                        have nothing to see and a way to the setup screen,
+                        which is a better answer than a row that is not there.
+                    */}
+                    <div
+                        className="card bg-surface flex flex-row justify-between w-full items-center p-5"
+                        onClick={() => navigate('/author/wallet')}
+                    >
+                        <div className="flex flex-row gap-2 items-center justify-start">
+                            <span>
+                                <img src={ReadHubImages.pricingIcon} alt="" className="h-6 w-6" />
+                            </span>
+                            <span className="text-ink">Earnings</span>
+                        </div>
+                        <div>
+                            <img
+                                src={ReadHubImages.ForwardArrow}
+                                alt=""
+                                className="filter invert-75"
+                            />
+                        </div>
+                    </div>
                     <div
                         className="card bg-surface flex rounded-b-xl flex-row justify-between w-full items-center p-5"
                         onClick={() => navigate('/profile/settings')}

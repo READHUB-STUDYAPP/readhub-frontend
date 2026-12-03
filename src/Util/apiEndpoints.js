@@ -69,6 +69,25 @@ export const apiEndpoints = {
   AUTHOR_BOOKS: 'authors/me/books',
 
   /*
+    The author's money.
+
+    `AUTHOR_WALLET` is a summary the server works out from the sales every
+    time it is asked; no balance is stored anywhere, and none is kept here.
+    `AUTHOR_EARNINGS` is the statement those figures come from, carrying the
+    commission frozen at each sale rather than today's rate.
+
+    Both answer 403 to an author whose profile is not verified and 404 to
+    somebody who has no profile at all — two different sentences, so a screen
+    has to tell them apart rather than show one apology for both.
+  */
+  AUTHOR_WALLET: 'authors/me/wallet',
+  AUTHOR_EARNINGS: 'authors/me/earnings',
+  AUTHOR_WITHDRAWALS: 'authors/me/withdrawals',
+  // Withdrawing a request, never deleting it: the row stays, as the record of
+  // what was asked for and what became of it.
+  authorWithdrawalCancel: (withdrawalId) => `authors/me/withdrawals/${withdrawalId}/cancel`,
+
+  /*
     What a reader may see of a book, and what they may say about it.
 
     Under `authors/` rather than `marketplace/` because a review is about the

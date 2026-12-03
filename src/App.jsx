@@ -51,6 +51,7 @@ const Storefront = lazy(() => import('./Pages/Marketplace/Storefront'));
 const BookPage = lazy(() => import('./Pages/Marketplace/BookPage'));
 const MarketplaceReturn = lazy(() => import('./Pages/Marketplace/Return'));
 const AuthorSetup = lazy(() => import('./Pages/Author/Setup'));
+const AuthorWallet = lazy(() => import('./Pages/Author/Wallet'));
 const AuthorVerification = lazy(() => import('./Pages/Admin/AuthorVerification'));
 const Statistics = lazy(() => import('./Pages/Profile/Statistics'));
 const Privacy = lazy(() => import('./Pages/Legal/Privacy'));
@@ -231,6 +232,9 @@ function App() {
         <Route path="/marketplace/return" element={<MarketplaceReturn />} />
         <Route path="/marketplace/:bookId" element={<BookPage />} />
         <Route path="/author/setup" element={<AuthorSetup />} />
+        {/* The author's money, under `/author` so it keeps the shell the
+            setup screen already has. */}
+        <Route path="/author/wallet" element={<AuthorWallet />} />
         <Route path="/profile/statistics" element={<Statistics />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
