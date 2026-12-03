@@ -47,6 +47,9 @@ const Profile = lazy(() => import('./Pages/Profile/Profile'));
 const Settings = lazy(() => import('./Pages/Profile/Settings'));
 const Plans = lazy(() => import('./Pages/Billing/Plans'));
 const BillingReturn = lazy(() => import('./Pages/Billing/Return'));
+const Storefront = lazy(() => import('./Pages/Marketplace/Storefront'));
+const BookPage = lazy(() => import('./Pages/Marketplace/BookPage'));
+const MarketplaceReturn = lazy(() => import('./Pages/Marketplace/Return'));
 const AuthorSetup = lazy(() => import('./Pages/Author/Setup'));
 const AuthorVerification = lazy(() => import('./Pages/Admin/AuthorVerification'));
 const Statistics = lazy(() => import('./Pages/Profile/Statistics'));
@@ -124,10 +127,26 @@ function App() {
     '/plans',
     // Author setup is a destination inside the app, reached from the profile.
     '/author',
+    // The shop and a book's page. Browsing is as much a part of the app as
+    // the library is, and a reader comparing two books should not lose the
+    // navigation the moment they open one.
+    '/marketplace',
   ];
-  const inShell = shellRoutes.some(
-    (route) => location.pathname === route || location.pathname.startsWith(`${route}/`),
-  );
+
+  /*
+    The exceptions the prefix rule cannot express.
+
+    `/marketplace` keeps the shell, but the screen a book payment comes back
+    to must not — for the same reason `/billing/return` is absent from the
+    list above. It is where money is being confirmed, and the one thing a
+    reader should do on it is wait.
+  */
+  const outsideShell = ['/marketplace/return'];
+
+  const inShell =
+    shellRoutes.some(
+      (route) => location.pathname === route || location.pathname.startsWith(`${route}/`),
+    ) && !outsideShell.includes(location.pathname);
 
   /**
    * The splash, on every page load.
@@ -205,6 +224,12 @@ function App() {
             server's redirect_url -- changing it here breaks every checkout
             already in flight. */}
         <Route path="/billing/return" element={<BillingReturn />} />
+        {/* The shop. `/marketplace/return` is declared before the book route
+            so a static segment is never read as a book id — React Router
+            ranks it higher either way, but the order says so out loud. */}
+        <Route path="/marketplace" element={<Storefront />} />
+        <Route path="/marketplace/return" element={<MarketplaceReturn />} />
+        <Route path="/marketplace/:bookId" element={<BookPage />} />
         <Route path="/author/setup" element={<AuthorSetup />} />
         <Route path="/profile/statistics" element={<Statistics />} />
         <Route path="/privacy" element={<Privacy />} />

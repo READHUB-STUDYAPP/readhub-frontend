@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FiBookOpen, FiCheck, FiClock, FiPlus, FiTarget, FiUsers, FiZap } from 'react-icons/fi';
+import {
+  FiBookOpen,
+  FiCheck,
+  FiClock,
+  FiPlus,
+  FiShoppingBag,
+  FiTarget,
+  FiUsers,
+  FiZap,
+} from 'react-icons/fi';
 import { IoClose, IoDownloadOutline } from 'react-icons/io5';
 import { LuSearch } from 'react-icons/lu';
 import { useNavigate } from 'react-router-dom';
@@ -211,6 +220,32 @@ export default function Explore() {
           glyph={<FiBookOpen size={20} aria-hidden="true" />}
           onClick={() => navigate('/library')}
         />
+      </section>
+
+      {/*
+        The shop, from the page readers already come to for something new.
+
+        Beside the Gutenberg row rather than instead of it, and above it: both
+        answer "find me a book", and the difference worth drawing is that one
+        is free and out of copyright while the other is a Nigerian author
+        being paid. Saying so here is the whole reason this sits on Explore
+        and not in a corner of the profile menu.
+      */}
+      <section className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-tittle_Large font-bold text-ink">Bookshop</h2>
+          <p className="text-label_Medium text-ink-soft">
+            Books by Nigerian authors, sold here and read in your library.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/marketplace')}
+          aria-label="Open the bookshop"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-wash text-brand transition-colors hover:bg-brand/15"
+        >
+          <FiShoppingBag size={20} />
+        </button>
       </section>
 
       {/* Public-domain books, searched on Project Gutenberg. */}

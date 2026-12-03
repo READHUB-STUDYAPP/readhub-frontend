@@ -114,6 +114,23 @@ export const adminApi = {
       return data;
     },
 
+    /**
+     * Changes what a plan costs.
+     *
+     * Not a PATCH, because it is not an edit: the server archives this plan
+     * and returns a new one carrying the same name and entitlements at the
+     * new price. A subscriber keeps the price they agreed to -- their card is
+     * charged against the plan they joined, so editing an amount in place
+     * would bill people something they never said yes to.
+     */
+    async repricePlan(planId, payload) {
+      const { data } = await axiosConfig.post(
+        `${apiEndpoints.ADMIN_BILLING_PLANS}/${planId}/reprice`,
+        payload,
+      );
+      return data;
+    },
+
     /** Takes a plan off sale. Never deletes it: people are subscribed to it. */
     async archivePlan(planId) {
       const { data } = await axiosConfig.delete(`${apiEndpoints.ADMIN_BILLING_PLANS}/${planId}`);
