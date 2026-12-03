@@ -1,6 +1,25 @@
 import { FiArrowLeft } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 
+/**
+ * The effective date, written the same way wherever it appears.
+ *
+ * Long month, so `03/12` cannot be read as the third of December by one
+ * person and the twelfth of March by another -- which on a document somebody
+ * may one day need to point at is not a detail.
+ */
+function effectiveDate(iso) {
+  if (!iso) return null;
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 /** How far a clause's text is held clear of its number. */
 const MARKER = '2.25rem';
 
@@ -33,6 +52,18 @@ export default function LegalDocument({ document }) {
         </button>
         <h1 className="text-headline_Small font-extrabold text-ink">{document.title}</h1>
       </div>
+
+      {/*
+        Under the title, where somebody checking which version they agreed to
+        will look first. A policy with no date cannot be pointed at later --
+        neither the reader nor we could say which wording was in force on the
+        day something happened.
+      */}
+      {effectiveDate(document.effectiveFrom) && (
+        <p className="text-body_Small text-ink-faint">
+          In effect from {effectiveDate(document.effectiveFrom)}
+        </p>
+      )}
 
       <article className="flex flex-col gap-2">
         {document.blocks.map((block, index) => (

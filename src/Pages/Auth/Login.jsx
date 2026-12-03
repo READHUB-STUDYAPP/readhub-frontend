@@ -186,7 +186,7 @@ const Login = () => {
           Don&apos;t have an account?{" "}
           <button
             type="button"
-            onClick={() => navigate("/signup")}
+            onClick={() => navigate("/get-started")}
             className="font-bold text-brand hover:underline"
           >
             Sign Up

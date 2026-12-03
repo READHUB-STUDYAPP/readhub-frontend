@@ -12,15 +12,20 @@
  */
 export const termsOfService = {
   title: 'Terms of Service',
+  /*
+    When this version took effect.
+
+    Held beside the text rather than printed into it, so the screen and the
+    phone app cannot show different dates for the same document, and so
+    changing the wording without changing the date is a thing somebody has to
+    do deliberately rather than by forgetting.
+
+    An ISO date, formatted where it is shown. A reader in Lagos and a reader
+    in London should see the same day, which a locale-formatted string in the
+    source could not promise.
+  */
+  effectiveFrom: '2026-09-02',
   blocks: [
-    {
-      type: 'meta',
-      text: 'Effective Date: [Insert Date]',
-    },
-    {
-      type: 'meta',
-      text: 'Last Updated: [Insert Date]',
-    },
     {
       type: 'paragraph',
       text: 'Welcome to ReadHub Study ("ReadHub Study," "we," "us," or "our"). These Terms of Service ("Terms") govern your access to and use of the ReadHub Study mobile application, website, services, and related features (collectively, the "Service").',
