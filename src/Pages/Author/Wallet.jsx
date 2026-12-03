@@ -49,7 +49,7 @@ function noWithdrawal(wallet) {
   if (wallet.mixedCurrency?.length) {
     return {
       title: 'Your sales are in more than one currency',
-      body: `We will not add ${wallet.mixedCurrency.join(' and ')} together automatically — a total of two currencies is a quantity of nothing. The figures above are your ${currency} sales only. Write to us and a person will sort the rest out.`,
+      body: `We will not add ${currency} and ${wallet.mixedCurrency.filter((code) => code !== currency).join(' and ')} together automatically — a total of two currencies is a quantity of nothing. The figures above are your ${currency} sales only. Write to us and a person will sort the rest out.`,
     };
   }
 
@@ -61,24 +61,46 @@ function noWithdrawal(wallet) {
   }
 
   /*
-    Rare, and said plainly rather than hidden. It means a sale was reversed
-    after a withdrawal against it had already been approved, so more has been
-    committed than has cleared. The author has done nothing wrong and is not
-    being asked to repay anything — but nothing further can go out until a
-    person has reconciled it, and pretending the balance is simply zero would
-    leave them refreshing a screen that is never going to change on its own.
+    Rare, and said plainly rather than hidden.
+
+    Two things this must not do, both of which the first version did.
+
+    It must not promise the author owes nothing. The commonest way to reach
+    this state is that money cleared, was withdrawn, was transferred to a
+    bank, and the buyer then charged back -- so the platform may well be out
+    of pocket, and the server's own note calls this "the only moment the
+    system can notice it is about to overpay, or already has". A screen is
+    not the place to settle that, and a sentence saying nothing is owed is
+    the line somebody would quote back if it ever had to be.
+
+    And it must not say the withdrawal was approved. Holds include requested,
+    approved, paid and failed; in the paid case the money has gone rather
+    than been committed, and in the requested case nobody approved anything.
+    So the sentence describes what is certain -- a sale was reversed, the
+    figures do not reconcile, a person is looking -- and nothing else.
   */
   if (wallet.overdrawnMinor > 0) {
     return {
       title: 'This one needs a person',
-      body: `A sale behind a withdrawal we had already approved was reversed, which leaves ${formatMoney(wallet.overdrawnMinor, currency) ?? 'some of it'} committed beyond what has cleared. We can see it and we are sorting it out. Nothing is owed by you.`,
+      body: `A sale behind one of your withdrawals was reversed, so ${formatMoney(wallet.overdrawnMinor, currency) ?? 'part of this'} no longer lines up with what has cleared. Nothing further can go out until somebody has gone through it with you. We will be in touch — you do not need to do anything yet.`,
     };
   }
 
   if (wallet.availableMinor <= 0) {
     const next = when(wallet.nextClearsAt);
 
-    if (wallet.clearingMinor > 0) {
+    /*
+      Whether anything has EVER cleared, not whether anything is clearing.
+
+      The first version asked the second question, so an author who had
+      earned, cleared and been paid, and then made one new sale, was told
+      "nothing has cleared yet" -- which the comment below already called out
+      as plainly false and then failed to prevent, because the guard against
+      it sat in a branch that only runs when nothing is clearing at all.
+    */
+    const everCleared = wallet.withdrawnMinor > 0 || wallet.lifetimeMinor > wallet.clearingMinor;
+
+    if (wallet.clearingMinor > 0 && !everCleared) {
       return {
         title: 'Nothing has cleared yet',
         body: `A sale waits ${wallet.clearingDays} days before it can be withdrawn, because a card payment can still be reversed in that time.${next ? ` The next of yours clears on ${next}.` : ''}`,
@@ -94,9 +116,12 @@ function noWithdrawal(wallet) {
       about their own income that the figures above contradict.
     */
     if (wallet.salesCount > 0) {
+      const next = when(wallet.nextClearsAt);
       return {
-        title: 'Nothing waiting to be withdrawn',
-        body: 'Nothing of yours is inside the clearing window at the moment. The breakdown above accounts for everything you have earned so far, and your next sale will show up here.',
+        title: 'Nothing available right now',
+        body: wallet.clearingMinor > 0
+          ? `What you have earned since is still inside the ${wallet.clearingDays}-day window.${next ? ` The next of it clears on ${next}.` : ''}`
+          : 'The breakdown above accounts for everything you have earned so far, and your next sale will show up here.',
       };
     }
 
@@ -117,8 +142,9 @@ function noWithdrawal(wallet) {
 }
 
 /** A status, coloured the way the status actually feels. */
-function StatusPill({ status }) {
-  const { label, tone } = withdrawalMeaning(status);
+function StatusPill({ status, note }) {
+  // The note is what separates an author's own cancellation from a refusal.
+  const { label, tone } = withdrawalMeaning(status, note);
   const colour =
     tone === 'good'
       ? 'bg-success/15 text-success'
@@ -202,12 +228,34 @@ export default function Wallet() {
         setWallet(null);
         setError(kind ? '' : err?.response?.data?.message || 'Could not load your earnings.');
       } finally {
-        if (generation.current === mine) setLoading(false);
+        if (generation.current === mine) {
+          setLoading(false);
+          // Whatever a cancel started has now been answered for.
+          setCancelling(false);
+        }
       }
     })();
   }, [attempt]);
 
   const refresh = useCallback(() => setAttempt((count) => count + 1), []);
+
+  /*
+    Stable, because `useDialog` watches `onClose` and tears its effect down
+    when the identity changes.
+
+    These were inline arrows, recreated on every render of this page. The
+    comment in the dialog said a ref kept `close` stable, and it did not --
+    the ref held the busy flag, while the callback still depended on a prop
+    that changed underneath it. With the dialog open, any re-render here
+    would have restored focus to the page behind, taken a new return target
+    from whatever was focused then, and pulled the cursor out of the field
+    being typed into.
+  */
+  const closeDialog = useCallback(() => setOpen(false), []);
+  const filed = useCallback(() => {
+    setOpen(false);
+    refresh();
+  }, [refresh]);
 
   const cancel = async () => {
     const id = wallet?.openRequest?._id;
@@ -226,9 +274,17 @@ export default function Wallet() {
       */
       toast.error(err?.response?.data?.message || 'That could not be cancelled.');
       refresh();
-    } finally {
-      setCancelling(false);
     }
+    /*
+      Deliberately no `finally`.
+
+      `refresh` only bumps a counter; the refetch that follows is what makes
+      the card go away. Clearing the busy flag here re-enabled the button over
+      a card that was already cancelled, and a second press answered "that
+      request is already being dealt with" -- about a request the author had
+      cancelled two seconds earlier. It stays disabled until the new summary
+      lands, and the effect clears it.
+    */
   };
 
   if (gate) return <Gate kind={gate} onGo={() => navigate('/author/setup')} />;
@@ -264,7 +320,7 @@ export default function Wallet() {
   const currency = wallet.currency;
   const blocked = noWithdrawal(wallet);
   const request = wallet.openRequest;
-  const openMeaning = request ? withdrawalMeaning(request.status) : null;
+  const openMeaning = request ? withdrawalMeaning(request.status, request.decisionNote) : null;
   const nextClears = when(wallet.nextClearsAt);
 
   /*
@@ -404,7 +460,7 @@ export default function Wallet() {
         <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h2 className="min-w-0 text-tittle_Large font-bold text-ink">Your withdrawal</h2>
-            <StatusPill status={request.status} />
+            <StatusPill status={request.status} note={request.decisionNote} />
           </div>
 
           <p className="break-words text-headline_Small font-extrabold tabular-nums text-ink">
@@ -458,7 +514,7 @@ export default function Wallet() {
                   <span className="min-w-0 break-words text-tittle_Medium font-bold tabular-nums text-ink">
                     <Money amountMinor={row.amountMinor} currency={row.currency} />
                   </span>
-                  <StatusPill status={row.status} />
+                  <StatusPill status={row.status} note={row.decisionNote} />
                 </div>
                 {when(row.decidedAt ?? row.requestedAt) && (
                   <p className="text-label_Medium text-ink-faint">
@@ -472,7 +528,7 @@ export default function Wallet() {
                 */}
                 {(row.status === 'failed' || row.decisionNote) && (
                   <p className="text-body_Small text-ink-soft">
-                    {row.decisionNote || withdrawalMeaning(row.status).detail}
+                    {row.decisionNote || withdrawalMeaning(row.status, row.decisionNote).detail}
                   </p>
                 )}
               </li>
@@ -485,12 +541,10 @@ export default function Wallet() {
 
       <WithdrawDialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={closeDialog}
         wallet={wallet}
-        onFiled={() => {
-          setOpen(false);
-          refresh();
-        }}
+        onFiled={filed}
+        onResync={refresh}
       />
     </div>
   );
