@@ -68,6 +68,28 @@ export const apiEndpoints = {
   AUTHOR_PRICING: 'authors/me/pricing',
   AUTHOR_BOOKS: 'authors/me/books',
 
+  /*
+    What a reader may see of a book, and what they may say about it.
+
+    Under `authors/` rather than `marketplace/` because a review is about the
+    book itself, not about it being for sale: the same two routes serve a
+    listing in the shop and a book that was never listed at all.
+  */
+  bookReviews: (bookId) => `authors/books/${bookId}/reviews`,
+
+  /*
+    The shop.
+
+    Separate from the AUTHOR_* block above, which is somebody putting a book
+    up for sale, and from the ADMIN_BOOK_LISTINGS queue, which is somebody
+    deciding whether it may be. Everything under here has already survived
+    both: a listing a reader can reach is one an administrator approved and
+    which is still on sale.
+  */
+  MARKETPLACE_BOOKS: 'marketplace/books',
+  marketplaceBook: (bookId) => `marketplace/books/${bookId}`,
+  marketplaceCheckout: (bookId) => `marketplace/books/${bookId}/checkout`,
+
   // Reviewing them. Opening a document is its own audited request.
   ADMIN_AUTHOR_KYC: 'admin/authors/kyc',
 
