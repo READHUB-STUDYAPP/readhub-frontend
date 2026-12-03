@@ -12,15 +12,9 @@
  */
 export const privacyPolicy = {
   title: 'Privacy Policy',
+  /** When this version took effect. See the note in `termsOfService`. */
+  effectiveFrom: '2026-09-02',
   blocks: [
-    {
-      type: 'meta',
-      text: 'Effective Date: [Insert Date]',
-    },
-    {
-      type: 'meta',
-      text: 'Last Updated: [Insert Date]',
-    },
     {
       type: 'paragraph',
       text: 'ReadHub Study ("ReadHub Study," "we," "us," or "our") respects your privacy and is committed to protecting the information you provide when using our mobile application, website, and related services.',
