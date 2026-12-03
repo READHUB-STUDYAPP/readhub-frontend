@@ -71,7 +71,7 @@ export function Figure({ label, amountMinor, currency, note, tone = 'plain' }) {
  * a mistyped number is a transfer somebody else receives, and nothing in this
  * product can get it back.
  */
-export function WithdrawDialog({ open, onClose, wallet, onFiled }) {
+export function WithdrawDialog({ open, onClose, wallet, onFiled, onResync }) {
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
@@ -91,6 +91,23 @@ export function WithdrawDialog({ open, onClose, wallet, onFiled }) {
     setBusy(value);
   };
 
+  /*
+    Clearing the form is part of closing, not part of succeeding.
+
+    The success path cleared it and `close` did not, so abandoning the dialog
+    left a bank name, an account number and a name on it sitting in state and
+    painted back into the DOM the next time it opened. The file's own note
+    says the mandate goes out of the browser's memory once it is filed; this
+    is what makes that true of the other way out as well.
+  */
+  const forget = useCallback(() => {
+    setBankName('');
+    setAccountNumber('');
+    setAccountName('');
+    setAmount('');
+    setError('');
+  }, []);
+
   const close = useCallback(() => {
     /*
       Not while the request is in flight — not by the backdrop and not by
@@ -99,9 +116,9 @@ export function WithdrawDialog({ open, onClose, wallet, onFiled }) {
       filed a withdrawal that was in fact refused.
     */
     if (busyRef.current) return;
-    setError('');
+    forget();
     onClose();
-  }, [onClose]);
+  }, [forget, onClose]);
 
   const dialogRef = useDialog(open, close);
 
@@ -159,10 +176,7 @@ export function WithdrawDialog({ open, onClose, wallet, onFiled }) {
         only one can be open at a time, so the earliest this form can be
         reopened is after this one has been settled.
       */
-      setBankName('');
-      setAccountNumber('');
-      setAccountName('');
-      setAmount('');
+      forget();
       onFiled();
     } catch (err) {
       /*
@@ -172,6 +186,24 @@ export function WithdrawDialog({ open, onClose, wallet, onFiled }) {
         next.
       */
       setError(err?.response?.data?.message || 'That could not be filed just now.');
+
+      /*
+        And make the page behind agree with whatever just happened.
+
+        Only the success path refreshed, which left the worst case silent: a
+        connection lost after the row was written leaves a withdrawal open
+        while the dialog says it could not be filed. The author closes it,
+        sees a Withdraw button and no open-request card, tries again, and is
+        told they already have one open -- two sentences that contradict each
+        other and nothing on screen to settle it.
+
+        Refetching on any answer from the server costs one request and makes
+        the page tell the truth either way. A network failure with no
+        response is the one case left alone: nothing is known to have
+        changed, and a refetch that also fails would only replace the reason
+        with a vaguer one.
+      */
+      if (err?.response) onResync?.();
     } finally {
       working(false);
     }
