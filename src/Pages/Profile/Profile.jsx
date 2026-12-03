@@ -340,6 +340,39 @@ const Profile = () => {
                             />
                         </div>
                     </div>
+                    {/*
+                        The way back into the author space.
+
+                        It was reachable exactly once: signing up as an author
+                        sends you to sign in with `next=/author/setup`, and
+                        nothing anywhere linked to it afterwards. Abandon the
+                        form, sign out, or come back tomorrow and the whole
+                        publishing side of the product was gone -- with an
+                        account that still said you were an author.
+
+                        On the profile rather than in the navigation because
+                        most readers never publish, and a tab that means
+                        nothing to most people is how a navigation stops being
+                        read at all.
+                    */}
+                    <div
+                        className="card bg-surface flex flex-row justify-between w-full items-center p-5"
+                        onClick={() => navigate('/author/setup')}
+                    >
+                        <div className="flex flex-row gap-2 items-center justify-start">
+                            <span>
+                                <img src={ReadHubImages.bookAchievementIcon} alt="" />
+                            </span>
+                            <span className="text-ink">Publishing</span>
+                        </div>
+                        <div>
+                            <img
+                                src={ReadHubImages.ForwardArrow}
+                                alt=""
+                                className="filter invert-75"
+                            />
+                        </div>
+                    </div>
                     <div
                         className="card bg-surface flex rounded-b-xl flex-row justify-between w-full items-center p-5"
                         onClick={() => navigate('/profile/settings')}
