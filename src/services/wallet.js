@@ -57,7 +57,17 @@ export function walletGate(error) {
  * reachable from a state where no transfer was attempted or where a person
  * has confirmed none landed.
  */
-export function withdrawalMeaning(status) {
+/**
+ * What the server writes when an author cancels their own request.
+ *
+ * Cancelling and being refused are the same status underneath -- both unset
+ * the hold and both read `rejected` -- so the note is the only thing that
+ * tells them apart. Matched here rather than branched on at each call site,
+ * because it is one fact about the server and it should be stated once.
+ */
+const CANCELLED_BY_AUTHOR = 'Cancelled by the author';
+
+export function withdrawalMeaning(status, note) {
   switch (status) {
     case 'requested':
       return {
@@ -80,6 +90,19 @@ export function withdrawalMeaning(status) {
         detail: 'The transfer has been made to the account you gave.',
       };
     case 'rejected':
+      /*
+        An author's own cancellation came back as a red "Turned down" -- the
+        platform appearing to refuse them for something they did themselves.
+        The note was underneath and recoverable, but the badge is what the
+        eye lands on, and it said the wrong thing first.
+      */
+      if (note === CANCELLED_BY_AUTHOR) {
+        return {
+          label: 'Cancelled',
+          tone: 'neutral',
+          detail: 'You cancelled this one, and the amount is back in what you can withdraw.',
+        };
+      }
       return {
         label: 'Turned down',
         tone: 'bad',
