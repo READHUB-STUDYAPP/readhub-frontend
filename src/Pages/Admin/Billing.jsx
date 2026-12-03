@@ -4,6 +4,7 @@ import { FiAlertTriangle, FiPause, FiPlay, FiPlus, FiRefreshCw } from 'react-ico
 import AdminShell from '../../Components/AdminShell';
 import { AdminTable } from '../../Components/AdminTable';
 import { adminApi, CURRENCIES, formatMoney, toMinorUnits } from '../../services/admin';
+import { useDialog } from '../../Util/useDialog';
 
 /**
  * What ReadHub sells, and what has to be paid for.
@@ -153,6 +154,8 @@ export default function Billing() {
     }
   };
 
+  const [repricing, setRepricing] = useState(null);
+
   const archive = async (plan) => {
     const warning = plan.subscribers
       ? `${plan.subscribers} ${
@@ -266,10 +269,23 @@ export default function Billing() {
           onEdit={setEditing}
           onRetry={retrySetup}
           onArchive={archive}
+          onReprice={setRepricing}
         />
 
         <Gating features={features} plans={plans} loading={loading} onChanged={load} onSay={say} />
       </div>
+
+      {repricing && (
+        <Reprice
+          plan={repricing}
+          onClose={() => setRepricing(null)}
+          onDone={async (message) => {
+            setRepricing(null);
+            say(message);
+            await load();
+          }}
+        />
+      )}
 
       {composing && (
         <PlanForm
@@ -394,14 +410,132 @@ function Stat({ label, value, loading }) {
 
 /* ------------------------------------------------------------------- plans */
 
-function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) {
+/**
+ * Putting a plan on sale at a different price.
+ *
+ * Deliberately not part of the edit dialog, because it is not an edit. The
+ * server archives this plan and creates another carrying the same name and
+ * the same entitlements at the new price, and a form that quietly replaced
+ * the thing being edited would be exactly the kind of surprise that does not
+ * belong in a money screen.
+ *
+ * The sentence about existing subscribers is not reassurance, it is the
+ * mechanism: their card is charged against the plan they joined, so nothing
+ * here can change what they pay even if somebody wanted it to.
+ */
+function Reprice({ plan, onClose, onDone }) {
+  const [price, setPrice] = useState(String((plan.amountMinor ?? 0) / 100));
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const dialogRef = useDialog(true, onClose);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setProblem('');
+
+    const amountMinor = toMinorUnits(price, plan.currency);
+    if (!Number.isFinite(amountMinor) || amountMinor < 1) {
+      return setProblem('Enter a price greater than zero.');
+    }
+    if (amountMinor === plan.amountMinor) {
+      return setProblem('That is already what this plan costs.');
+    }
+
+    setSaving(true);
+    try {
+      await adminApi.billing.repricePlan(plan._id, { amountMinor });
+      await onDone(
+        `${plan.name} is on sale at ${formatMoney(amountMinor, plan.currency)}.`,
+      );
+    } catch (err) {
+      setProblem(err?.response?.data?.message || 'The price could not be changed.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reprice-heading"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col gap-5 overflow-y-auto rounded-t-2xl bg-page p-6 outline-none sm:rounded-2xl"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 id="reprice-heading" className="text-title_Medium font-semibold text-ink">
+            Change the price of {plan.name}
+          </h2>
+          <p className="text-body_Small text-ink-soft">
+            Now {formatMoney(plan.amountMinor, plan.currency)} / {plan.interval}.
+          </p>
+        </div>
+
+        <form onSubmit={submit} className="flex flex-col gap-5">
+          <Field
+            label={`New price (${plan.currency})`}
+            hint="Charged every period, to everyone who subscribes from now on."
+          >
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={price}
+              onChange={(event) => setPrice(event.target.value)}
+              className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium tabular-nums text-ink outline-none focus:border-brand"
+            />
+          </Field>
+
+          <p className="rounded-lg border border-line bg-surface p-3 text-body_Small text-ink-soft">
+            {plan.name} goes off sale at its current price and the same plan goes on sale at the
+            new one, with the same features.{' '}
+            {plan.subscribers
+              ? `${plan.subscribers} ${plan.subscribers === 1 ? 'person' : 'people'} already
+                 subscribed will keep paying ${formatMoney(plan.amountMinor, plan.currency)}.`
+              : 'Anyone who subscribes before this takes effect keeps the price they agreed to.'}
+          </p>
+
+          {problem ? (
+            <p className="rounded-lg border border-danger/30 bg-danger/10 p-3 text-body_Small text-danger">
+              {problem}
+            </p>
+          ) : null}
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 rounded-full border border-line px-5 text-label_Large font-semibold text-ink-soft"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="h-11 rounded-full px-5 text-label_Large font-semibold text-white disabled:opacity-60"
+              style={{ backgroundColor: 'var(--brand-500)' }}
+            >
+              {saving ? 'Changing…' : 'Put on sale at this price'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive, onReprice }) {
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col">
           <h2 className="text-tittle_Medium font-bold text-ink">Plans</h2>
           <p className="text-body_Small text-ink-soft">
-            A price can never be edited once a plan exists. Archive it and make a new one.
+            Changing a price makes a new plan at the new price. Anyone already subscribed
+            keeps the price they agreed to.
           </p>
         </div>
 
@@ -493,14 +627,24 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                     </button>
 
                     {plan.active && plan.kind !== 'free' && (
-                      <button
-                        type="button"
-                        onClick={() => onArchive(plan)}
-                        disabled={busy === plan._id}
-                        className="text-danger disabled:opacity-50"
-                      >
-                        Archive
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onReprice(plan)}
+                          disabled={busy === plan._id}
+                          className="text-ink-soft transition-colors hover:text-ink disabled:opacity-50"
+                        >
+                          Change price
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onArchive(plan)}
+                          disabled={busy === plan._id}
+                          className="text-danger disabled:opacity-50"
+                        >
+                          Archive
+                        </button>
+                      </>
                     )}
                   </div>
                 </td>
@@ -563,14 +707,24 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive }) 
                   </button>
 
                   {plan.active && plan.kind !== 'free' && (
-                    <button
-                      type="button"
-                      onClick={() => onArchive(plan)}
-                      disabled={busy === plan._id}
-                      className="text-danger disabled:opacity-50"
-                    >
-                      Archive
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onReprice(plan)}
+                        disabled={busy === plan._id}
+                        className="text-ink-soft transition-colors hover:text-ink disabled:opacity-50"
+                      >
+                        Change price
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onArchive(plan)}
+                        disabled={busy === plan._id}
+                        className="text-danger disabled:opacity-50"
+                      >
+                        Archive
+                      </button>
+                    </>
                   )}
                 </div>
               </li>
@@ -781,7 +935,7 @@ function PlanForm({ plan, onClose, onSaved }) {
             </div>
 
             <div className="grid grid-cols-[1fr_7rem] gap-3">
-              <Field label="Price" hint="Charged every period. This can never be edited later.">
+              <Field label="Price" hint="Charged every period. Changeable later, but only for new subscribers.">
                 <input
                   type="number"
                   inputMode="decimal"
@@ -813,7 +967,7 @@ function PlanForm({ plan, onClose, onSaved }) {
           <p className="rounded-lg bg-surface-variant p-3 text-body_Small text-ink-soft">
             {plan.kind === 'free'
               ? `What a ${plan.audience} gets without paying. Change these limits and every free account feels it immediately — raising one is safe, lowering one takes something away from people who have it.`
-              : `${formatMoney(plan.amountMinor, plan.currency)} / ${plan.interval}, sold to ${plan.audience}s. A price cannot be changed on a plan people are already paying — archive it and make a new one.`}
+              : `${formatMoney(plan.amountMinor, plan.currency)} / ${plan.interval}, sold to ${plan.audience}s. Use “Change price” to put it on sale at a new price — people already paying keep theirs.`}
           </p>
         )}
 
