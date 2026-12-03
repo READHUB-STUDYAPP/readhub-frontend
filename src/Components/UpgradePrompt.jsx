@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FiArrowRight, FiLock, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
+import { plansPath } from '../services/billing';
 import { onUpgradeNeeded } from '../Util/upgradeSignal';
 
 /**
@@ -16,6 +17,12 @@ import { onUpgradeNeeded } from '../Util/upgradeSignal';
  * refused because a community already runs three reading groups; a generic
  * "upgrade to continue" would throw that away and leave the reader guessing
  * what they did wrong.
+ *
+ * The refusal also says who the ceiling was weighed against, and "See plans"
+ * follows it. Three of these features belong to a community rather than to the
+ * person who tripped over them, and sending that person to the reader plans
+ * would sell them something that changes nothing about the community they were
+ * just refused in.
  */
 
 /** Friendly names, for the headline. The body text comes from the server. */
@@ -115,9 +122,21 @@ export default function UpgradePrompt() {
 
   const title = FEATURE_TITLES[refusal.feature] ?? 'This needs a plan';
 
+  /*
+    Where the offer actually lives.
+
+    `plansPath` falls back to `/plans` whenever the refusal names no subject,
+    which is every reader-weighed one — the absence is the server saying "the
+    caller", not a gap to fill in with a guess.
+
+    `close()` first, rather than relying on the dismiss-on-navigation above:
+    that watches `location.pathname`, and a reader already on `/plans` who is
+    sent to `/plans?for=community&...` never changes pathname at all. The
+    prompt would have stayed up over the page it had just opened.
+  */
   const seePlans = () => {
     close();
-    navigate('/plans');
+    navigate(plansPath(refusal));
   };
 
   return (

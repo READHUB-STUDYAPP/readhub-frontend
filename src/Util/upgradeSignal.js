@@ -62,5 +62,20 @@ export function readPaymentRequired(error) {
     message: typeof body.message === 'string' ? body.message : undefined,
     // Present only when a ceiling was hit rather than a switch being off.
     limit: typeof body.limit === 'number' ? body.limit : undefined,
+    /*
+      Who the ceiling was weighed against, when that is not the caller.
+
+      Absent means the caller, which is every reader-weighed refusal. Present
+      and 'community' means the plan that lifts this belongs to the community
+      and only its owner can buy it — and without being told, the only guess a
+      client could make was the reader plans page, which sells something that
+      changes nothing about the community the reader was just refused in.
+
+      Read as a pair, never one without the other: an id with no type says
+      nothing about whose plan it is.
+    */
+    ...(body.subjectType === 'community' && typeof body.subjectId === 'string' && body.subjectId
+      ? { subjectType: 'community', subjectId: body.subjectId }
+      : {}),
   };
 }

@@ -17,9 +17,14 @@ import { useBillingSummary, useCanOfferUpgrade } from '../services/billingSummar
  * paying, and never when there is nothing on sale; both of those checks live
  * in `useCanOfferUpgrade` so a new entry point cannot forget one.
  *
- * It sells only what `/plans` can actually sell: a plan bought by this
- * person, for this person. A limit the server weighs against a community
- * belongs to the community, and no button here can lift it.
+ * It sells one thing: a plan bought by this person, for this person. A limit
+ * the server weighs against a community belongs to the community, is bought
+ * with `payerType: 'community'`, and can only be bought by that community's
+ * owner — a different subject, a different plan audience and a different
+ * buyer. `CommunityPlanCard` is the sibling that sells those, and the split is
+ * what keeps a reader from being shown a community's offer or the other way
+ * round. This component stays reader-only on purpose; `useCanOfferUpgrade` is
+ * its gate and speaks only for the reader.
  */
 
 /**
