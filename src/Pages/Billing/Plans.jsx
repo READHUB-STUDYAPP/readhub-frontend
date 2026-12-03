@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FiArrowLeft, FiCheck } from 'react-icons/fi';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -7,6 +7,7 @@ import {
   billingApi,
   formatMoney,
   intervalWords,
+  looksLikeCommunityId,
   rememberCheckoutSubject,
 } from '../../services/billing';
 import { communitiesApi } from '../../services/communities';
@@ -84,8 +85,13 @@ export default function Plans() {
     who is not the owner may read a community's standing but is refused at
     checkout, so the honest page shows them the plans and says whose decision
     it is, rather than a button that comes back 403.
+
+    Three values, not two: `null` is "we have not been told". A load that
+    fails has no business leaving a yes behind, and the no has to be the
+    server's own rather than the absence of one — otherwise a failed ask hides
+    the explanation from the member it was written for.
   */
-  const [canBuy, setCanBuy] = useState(true);
+  const [canManage, setCanManage] = useState(null);
   const [communityName, setCommunityName] = useState('');
   const [missing, setMissing] = useState(false);
 
@@ -99,11 +105,43 @@ export default function Plans() {
   */
   const [resumed, setResumed] = useState(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  /*
+    Which load owns the page.
 
-    // A community audience with no community is a broken link, not a page.
-    if (forCommunity && !communityId) {
+    Nothing links one `/plans` to another today, so a second load landing over
+    the first is not reachable yet. The cost of it arriving is a page naming
+    one community while `choose` checks out against the other, which is not a
+    thing to find out about from a chargeback — and both the community card
+    and the return screen already carry the same counter.
+  */
+  const generation = useRef(0);
+
+  const load = useCallback(async () => {
+    generation.current += 1;
+    const mine = generation.current;
+    const isMine = () => generation.current === mine;
+
+    /*
+      Every answer on this page is about the subject in the URL, so the last
+      subject's answers go before the next ones are asked for rather than
+      sitting under a new name while they arrive.
+    */
+    setLoading(true);
+    setError('');
+    setMissing(false);
+    setPlans([]);
+    setCurrent(null);
+    setCanManage(null);
+    setCommunityName('');
+    setResumed(null);
+
+    /*
+      A community audience with no usable community is a broken link, not a
+      page. The server answers an id it cannot parse with a 400 and a
+      developer's sentence, so this is both the better answer and one fewer
+      request.
+    */
+    if (forCommunity && !looksLikeCommunityId(communityId)) {
       setMissing(true);
       setLoading(false);
       return;
@@ -129,6 +167,8 @@ export default function Plans() {
         forCommunity ? communitiesApi.get(communityId).catch(() => null) : null,
       ]);
 
+      if (!isMine()) return;
+
       /*
         The answer has to be about the community in the URL. The server echoes
         the subject back for exactly this, and a standing shown under the
@@ -144,22 +184,25 @@ export default function Plans() {
 
       setPlans(list);
       setCurrent(mine?.subscription ?? null);
-      setCanBuy(forCommunity ? mine?.canManage === true : true);
+      setCanManage(forCommunity ? mine?.canManage === true : true);
       setCommunityName(typeof info?.name === 'string' ? info.name : '');
       setError('');
     } catch (err) {
+      if (!isMine()) return;
       /*
-        A 404 is the server declining to confirm the community exists to
-        somebody outside it. That is an answer, not a failure, and it reads as
-        one rather than as "something went wrong, try again".
+        Two answers about this link rather than two failures. A 404 is the
+        server declining to confirm the community exists to somebody outside
+        it; a 400 is an id that is not an id. Neither gets better by being
+        asked again, and neither reads as "something went wrong".
       */
-      if (forCommunity && err?.response?.status === 404) {
+      const status = err?.response?.status;
+      if (forCommunity && (status === 400 || status === 404)) {
         setMissing(true);
         return;
       }
       setError(err?.response?.data?.message || 'Could not load the plans just now.');
     } finally {
-      setLoading(false);
+      if (isMine()) setLoading(false);
     }
   }, [communityId, forCommunity]);
 
@@ -167,8 +210,29 @@ export default function Plans() {
     load();
   }, [load]);
 
+  /*
+    The only door out to a payment page.
+
+    `/billing/confirm` answers with a status and nothing else, so the return
+    screen learns who was buying from what is parked here and from nothing
+    else. Getting that wrong is not cosmetic: a reader purchase that left an
+    old community parked comes back announcing that the community's locked
+    groups are open and offering a way back to it, and the owner who finds
+    they are still refused has every reason to pay a second time. So the
+    subject is written here, on the way out, rather than at each call site —
+    one door, and nothing can leave through it unlabelled.
+  */
+  const leaveForPayment = (link, subject) => {
+    rememberCheckoutSubject(subject);
+    // Assigning `href` pushes, so Back from Flutterwave returns here to the
+    // plans rather than skipping the page entirely.
+    window.location.href = link;
+  };
+
   const choose = async (plan) => {
     setBusy(plan._id);
+    const subject = forCommunity ? { communityId, communityName } : null;
+
     try {
       const started = await billingApi.checkout({
         planId: plan._id,
@@ -187,24 +251,26 @@ export default function Plans() {
         The reader is shown it and goes on deliberately, because somebody who
         clicked Pay twice is about to see a payment page again and would
         otherwise reasonably fear two charges.
+
+        The open attempt is not necessarily for the plan just clicked. One
+        checkout is allowed per subject whatever plan started it, and the
+        server names that plan with `forPlanId` — so the banner names it too,
+        rather than promising a payment page for something else.
       */
       if (started.reused) {
         setBusy('');
-        setResumed({ link: started.link, planName: plan.name });
+        const openId = started.forPlanId ? String(started.forPlanId) : null;
+        const openPlan = openId ? plans.find((row) => String(row._id) === openId) : plan;
+        setResumed({
+          link: started.link,
+          planName: openPlan?.name ?? '',
+          otherPlan: Boolean(openId) && openId !== String(plan._id),
+          subject,
+        });
         return;
       }
 
-      /*
-        Where to come back to, parked before leaving. `/billing/confirm`
-        answers with a status and nothing else, so the return screen has no way
-        of knowing a community was the buyer unless it is told here. Cleared
-        for a reader purchase, so an earlier community one cannot redirect it.
-      */
-      rememberCheckoutSubject(forCommunity ? { communityId, communityName } : null);
-
-      // Leaves the app. Assigning `href` pushes, so Back from Flutterwave
-      // returns here to the plans rather than skipping the page entirely.
-      window.location.href = started.link;
+      leaveForPayment(started.link, subject);
     } catch (err) {
       setBusy('');
       toast.error(err?.response?.data?.message || 'Checkout could not be opened.');
@@ -214,6 +280,8 @@ export default function Plans() {
   const subscribed = Boolean(current?.subscribed);
   const currentPlanId = current?.planId ?? null;
   const opening = Boolean(busy);
+  // A reader always buys for themselves; a community needs the server's yes.
+  const canBuy = !forCommunity || canManage === true;
   // The same name in two places in a sentence, so neither reads as a label.
   const who = communityName || 'This community';
   const whom = communityName || 'this community';
@@ -279,7 +347,7 @@ export default function Plans() {
         a member is the person most likely to go and ask the owner. What is not
         shown is a button, which the server would refuse.
       */}
-      {forCommunity && !loading && !canBuy && (
+      {forCommunity && !loading && canManage === false && (
         <p className="rounded-lg border border-line bg-surface-variant p-4 text-body_Medium text-ink-soft">
           Only the owner of {whom} can buy or change its plan. You can send them this page.
         </p>
@@ -295,10 +363,26 @@ export default function Plans() {
       {resumed && (
         <div className="flex flex-col gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4">
           <p className="text-body_Medium text-ink">
-            You already have a payment open for{' '}
-            <strong className="font-semibold">{resumed.planName}</strong>. Continuing takes you back
-            to that same payment — you will not be charged twice.
+            You already have a payment open
+            {resumed.planName ? (
+              <>
+                {' for '}
+                <strong className="font-semibold">{resumed.planName}</strong>
+              </>
+            ) : null}
+            . Continuing takes you back to that same payment — you will not be charged twice.
           </p>
+          {/*
+            Said out loud, because the button below is about to open a payment
+            page for a plan other than the one that was clicked.
+          */}
+          {resumed.otherPlan && (
+            <p className="text-label_Medium text-ink-soft">
+              Only one payment can be open at a time, so this is the one started earlier rather than
+              the plan just chosen. Finish it, or leave it to lapse, and the other plan can be
+              bought after that.
+            </p>
+          )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <button
               type="button"
@@ -309,9 +393,7 @@ export default function Plans() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                window.location.href = resumed.link;
-              }}
+              onClick={() => leaveForPayment(resumed.link, resumed.subject)}
               className="h-11 rounded-full px-5 text-label_Large font-semibold text-white"
               style={{ backgroundColor: 'var(--brand-500)' }}
             >
@@ -346,13 +428,22 @@ export default function Plans() {
         </p>
       )}
 
+      {/*
+        An error and an emptiness are never both on the screen.
+
+        "There are no community plans on sale" is a statement about the
+        product, and a request that failed is not evidence for it. Said under
+        "Could not load the plans just now", to somebody who arrived here to
+        pay, it is simply false — so a failed load shows the apology and
+        stops, and the empty state is only ever reached by an answer.
+      */}
       {loading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((key) => (
             <div key={key} className="h-72 animate-pulse rounded-xl bg-surface-variant" />
           ))}
         </div>
-      ) : plans.length === 0 ? (
+      ) : error ? null : plans.length === 0 ? (
         <p className="rounded-xl border border-line bg-surface p-8 text-center text-body_Medium text-ink-soft">
           {forCommunity
             ? 'There are no community plans on sale at the moment. Everything a community can do in ReadHub is free right now.'
@@ -405,9 +496,13 @@ export default function Plans() {
                   ))}
                 </ul>
 
-                {/* No button at all for somebody the server would refuse;
-                    the line above the grid says whose decision it is. */}
-                {canBuy && (
+                {/*
+                  No button for somebody the server would refuse — and the
+                  reason in its place rather than only at the top of the page,
+                  which on a phone is several cards' worth of scrolling away
+                  from the card that raises the question.
+                */}
+                {canBuy ? (
                   <button
                     type="button"
                     // Every button, not just this one: two checkouts opened in
@@ -428,6 +523,10 @@ export default function Plans() {
                           ? 'Cancel current plan first'
                           : 'Choose'}
                   </button>
+                ) : (
+                  <p className="text-label_Medium text-ink-faint">
+                    Only the owner can buy this plan.
+                  </p>
                 )}
               </article>
             );

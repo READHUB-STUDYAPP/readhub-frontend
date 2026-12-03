@@ -162,13 +162,20 @@ function ensureSummary() {
       if (attempt !== summaryAttempt) return;
 
       /*
-        The answer has to be about this reader, and now it can be checked.
+        A guard against a future, not against a present.
 
-        The endpoint answers for a community too, so this module's one slot is
-        a place somebody else's standing could land. Treated as "could not
-        ask" rather than thrown away silently: `known: false` is the state
-        every consumer here already handles honestly, and it is true — we did
-        not get an answer about this reader.
+        Nothing can reach this today: the only call is `billingApi.me()` with
+        no arguments, which sends `payerType: 'user'`, so `subjectType` always
+        comes back `'user'`. It is kept because the day somebody passes a
+        subject here the failure is silent — a community's live plan read as
+        the reader's own tells `useCanOfferUpgrade` the reader already pays,
+        and every upgrade offer on every screen quietly goes away.
+
+        Firing is not free either, which is the other reason to want it
+        unreachable rather than merely present: it publishes `known: false`
+        and drops the held request, so the next screen asks again, gets the
+        same community answer, and asks again — honest about having no answer,
+        and never getting one.
       */
       if (data?.subjectType && data.subjectType !== 'user') {
         summaryRequest = null;

@@ -275,11 +275,28 @@ export default function BillingReturn() {
           </button>
         )}
 
+        {/*
+          Two things a community name can break.
+
+          The id is encoded, the way `plansPath` encodes it — it has come back
+          out of session storage, which is the least trusted input on this
+          screen, and its shape is checked on the way out of
+          `readCheckoutSubject` rather than taken on faith here.
+
+          And the name is kept inside the pill. A community name runs to 80
+          characters; this one is 44 high and the full width of a phone, so
+          without somewhere to break, "Back to <name>" takes four lines and
+          spills out of the button on the screen that confirms a payment.
+        */}
         {state !== 'checking' && (
           <button
             type="button"
-            onClick={() => navigate(community ? `/communities/${community.communityId}` : '/home')}
-            className="h-11 rounded-full px-6 text-label_Large font-semibold text-white"
+            onClick={() =>
+              navigate(
+                community ? `/communities/${encodeURIComponent(community.communityId)}` : '/home',
+              )
+            }
+            className="h-11 min-w-0 max-w-full truncate rounded-full px-6 text-label_Large font-semibold text-white"
             style={{ backgroundColor: 'var(--brand-500)' }}
           >
             {community

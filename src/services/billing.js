@@ -89,6 +89,19 @@ export function intervalWords(interval) {
 }
 
 /**
+ * Whether a string could be a community id at all.
+ *
+ * Not validation in any meaningful sense — only the server knows whether a
+ * community exists — but a shape check is enough to keep a malformed id out of
+ * a URL and out of a request. The server answers an unparseable id with a 400
+ * carrying a developer's sentence, so asking it is both a wasted round trip
+ * and a worse answer than "that community is not available".
+ */
+export function looksLikeCommunityId(value) {
+  return typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value);
+}
+
+/**
  * Where to send somebody to buy a plan for a particular subject.
  *
  * One function rather than three call sites assembling a query string, because
@@ -130,13 +143,25 @@ export function rememberCheckoutSubject(subject) {
   }
 }
 
-/** The parked subject, or null. Never throws: this is a convenience, not a fact. */
+/**
+ * The parked subject, or null. Never throws: this is a convenience, not a fact.
+ *
+ * The shape is checked on the way out rather than trusted. Session storage is
+ * the one input here that is neither the server's nor the router's — anybody
+ * can type into it — and the id read from it is about to be interpolated into
+ * a path.
+ */
 export function readCheckoutSubject() {
   try {
     const raw = sessionStorage.getItem(CHECKOUT_SUBJECT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!looksLikeCommunityId(parsed.communityId)) return null;
+    return {
+      communityId: parsed.communityId,
+      communityName: typeof parsed.communityName === 'string' ? parsed.communityName : '',
+    };
   } catch {
     return null;
   }

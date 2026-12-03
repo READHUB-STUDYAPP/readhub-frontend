@@ -32,7 +32,17 @@ function when(iso) {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-/** Whether a date has already passed. */
+/**
+ * Whether a date has already passed, for presentation only.
+ *
+ * This device's clock is not evidence about money, and nothing here decides a
+ * charge, a cancellation or an entitlement from it. The server says what a
+ * subscription is — `standing`, `status`, and a `graceUntil` it only ever sets
+ * once a paid period has lapsed — and every branch below that matters reads
+ * those. All this is allowed to do is withhold a sentence that would read as
+ * "Renews" beside a date that has been and gone, which a skewed clock can get
+ * wrong without costing anybody anything.
+ */
 function isPast(iso) {
   if (!iso) return false;
   const date = new Date(iso);
@@ -136,8 +146,13 @@ function useCommunityBilling(communityId) {
           somebody outside it, not a failure. Nothing is said in that case —
           a stranger is not owed an explanation, and the page around this has
           its own answer for a community they cannot see.
+
+          A 400 is an id that is not an id, and it belongs with the 404 rather
+          than with the failures: the error state offers Try again, and an id
+          cannot become a different id by being sent a second time.
         */
-        setState({ phase: error?.response?.status === 404 ? 'absent' : 'error' });
+        const status = error?.response?.status;
+        setState({ phase: status === 400 || status === 404 ? 'absent' : 'error' });
       });
 
     return () => {
@@ -279,8 +294,31 @@ export default function CommunityPlanCard({
     );
   }
 
-  const periodEnded = isPast(summary?.currentPeriodEnd);
   const renews = when(summary?.currentPeriodEnd);
+  const grace = when(summary?.graceUntil);
+
+  /*
+    A plan that has lapsed into grace, without asking this browser the time.
+
+    `graceUntil` is set in one place on the server and only when a paid period
+    has run out, and it is cleared again the moment a renewal lands. Its mere
+    presence therefore says "the paid period is over and access is running on
+    grace" more reliably than any comparison made here could.
+  */
+  const inGrace = Boolean(summary?.graceUntil);
+
+  /*
+    A renewal that did not land, as far as anything here can tell.
+
+    The sweep moves both an `active` subscription whose charge failed and a
+    `cancelling` one that simply reached its end into `past_due`, and the
+    summary carries nothing that separates them afterwards. So the warning
+    states the half that is certain — the plan did not renew, access runs to
+    the grace date, nothing was deleted — and offers the failed payment as the
+    reading that applies if they did not cancel it. Saying it flatly would
+    tell somebody who cancelled on purpose that their card was declined.
+  */
+  const didNotRenew = subscribed && summary?.status === 'past_due';
 
   return (
     <section
@@ -301,23 +339,50 @@ export default function CommunityPlanCard({
             ) : null}
           </p>
 
-          {/* Never "Renews <a date in the past>". */}
-          {summary.cancelling || periodEnded ? (
+          {didNotRenew ? (
+            <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-body_Small text-ink">
+              This community’s plan did not renew.{' '}
+              {grace
+                ? `Everything it includes stays available until ${grace}, and nothing will be deleted.`
+                : 'Nothing it has made will be deleted.'}{' '}
+              If you did not cancel it, the payment did not go through — write to us and we will
+              help you sort it out.
+            </p>
+          ) : summary.cancelling || inGrace ? (
             <p className="text-label_Medium text-ink-soft">
-              {renews
-                ? `Ends ${renews}. It will not be charged again.`
-                : 'This plan will not renew.'}
+              {/*
+                Never "Renews <a date in the past>". Once the paid period has
+                lapsed, the only honest line is when access actually stops.
+              */}
+              {inGrace && grace
+                ? `This plan has ended. Access continues until ${grace}.`
+                : renews
+                  ? `Ends ${renews}. It will not be charged again.`
+                  : 'This plan will not renew.'}
             </p>
           ) : (
-            renews && <p className="text-label_Medium text-ink-soft">Renews {renews}.</p>
+            renews &&
+            !isPast(summary?.currentPeriodEnd) && (
+              <p className="text-label_Medium text-ink-soft">Renews {renews}.</p>
+            )
           )}
 
-          {state.canManage && !summary.cancelling && !periodEnded && (
+          {/*
+            Cancel survives a failed renewal.
+
+            It used to go the moment the paid period lapsed, which is exactly
+            when a card is being retried — leaving an owner watching a charge
+            they could not stop and had no way to reach. `cancelFor` takes a
+            past-due subscription for that reason. What has nothing left to
+            cancel is one already cancelled, and that is the server's word for
+            it, not a date.
+          */}
+          {state.canManage && !summary.cancelling && (
             <button
               type="button"
               onClick={cancel}
               disabled={cancelling}
-              className="self-start text-label_Large font-semibold text-danger disabled:opacity-60"
+              className="h-11 self-start text-label_Large font-semibold text-danger disabled:opacity-60"
             >
               {cancelling ? 'Cancelling…' : 'Cancel this plan'}
             </button>
