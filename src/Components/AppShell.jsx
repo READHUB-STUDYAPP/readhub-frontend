@@ -14,6 +14,7 @@ import {
 import { NavLink, useLocation } from 'react-router-dom';
 
 import { ReadHubImages } from '../assets/asset';
+import useShopOpen from '../Util/useShopOpen';
 import ThemeToggle from './ThemeToggle';
 
 /**
@@ -110,8 +111,19 @@ function TabLink({ item }) {
 }
 
 export default function AppShell({ children }) {
-  const tabs = DESTINATIONS.filter((item) => PRIMARY.includes(item.to));
-  const overflow = DESTINATIONS.filter((item) => !PRIMARY.includes(item.to));
+  /*
+    The Bookshop appears once there is something in it.
+
+    A destination that leads to an empty shelf is worse than no destination:
+    it reads as a broken page rather than as a part of the app that has not
+    opened yet. The shop fills the moment an author lists a book and somebody
+    approves it, and the link arrives with the stock.
+  */
+  const shopOpen = useShopOpen();
+  const destinations = DESTINATIONS.filter((item) => item.to !== '/marketplace' || shopOpen);
+
+  const tabs = destinations.filter((item) => PRIMARY.includes(item.to));
+  const overflow = destinations.filter((item) => !PRIMARY.includes(item.to));
   const [moreOpen, setMoreOpen] = useState(false);
   const { pathname } = useLocation();
 
@@ -146,7 +158,7 @@ export default function AppShell({ children }) {
         </NavLink>
 
         <nav className="flex flex-1 flex-col gap-1" aria-label="Main">
-          {DESTINATIONS.map((item) => (
+          {destinations.map((item) => (
             <SidebarLink key={item.to} item={item} />
           ))}
         </nav>
