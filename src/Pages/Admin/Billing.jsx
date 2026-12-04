@@ -156,6 +156,44 @@ export default function Billing() {
 
   const [repricing, setRepricing] = useState(null);
 
+  /**
+   * Starts selling an existing monthly tier by the year as well.
+   *
+   * The price is never typed here. The server derives it from the monthly
+   * amount and the discount in force and freezes the discount onto the plan,
+   * so one place owns the arithmetic and the saving a plans page advertises
+   * is the saving the card is charged.
+   *
+   * Confirmed first because it creates a real product at Flutterwave and puts
+   * it on sale immediately -- there is no draft state to back out of, only
+   * archiving afterwards.
+   */
+  const offerYearly = async (plan) => {
+    if (
+      !window.confirm(
+        `${plan.name} will also be sold as a year, at the discount currently set.
+
+It goes on sale straight away. Put it up?`,
+      )
+    ) {
+      return;
+    }
+
+    setBusy(plan._id);
+    try {
+      const result = await adminApi.billing.offerYearly(plan._id);
+      const saving = result?.savingMinor
+        ? ` Buyers save ${formatMoney(result.savingMinor, result?.plan?.currency)} against paying monthly.`
+        : '';
+      say(`${plan.name} is now sold by the year too.${saving}`);
+      await load();
+    } catch (err) {
+      setError(err?.response?.data?.message || 'That plan could not be offered as a year.');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const archive = async (plan) => {
     const warning = plan.subscribers
       ? `${plan.subscribers} ${
@@ -270,7 +308,10 @@ export default function Billing() {
           onRetry={retrySetup}
           onArchive={archive}
           onReprice={setRepricing}
+          onOfferYearly={offerYearly}
         />
+
+        <YearlyDiscount plans={plans} onSay={say} onError={setError} />
 
         <Gating features={features} plans={plans} loading={loading} onChanged={load} onSay={say} />
       </div>
@@ -445,9 +486,7 @@ function Reprice({ plan, onClose, onDone }) {
     setSaving(true);
     try {
       await adminApi.billing.repricePlan(plan._id, { amountMinor });
-      await onDone(
-        `${plan.name} is on sale at ${formatMoney(amountMinor, plan.currency)}.`,
-      );
+      await onDone(`${plan.name} is on sale at ${formatMoney(amountMinor, plan.currency)}.`);
     } catch (err) {
       setProblem(err?.response?.data?.message || 'The price could not be changed.');
       setSaving(false);
@@ -490,8 +529,8 @@ function Reprice({ plan, onClose, onDone }) {
           </Field>
 
           <p className="rounded-lg border border-line bg-surface p-3 text-body_Small text-ink-soft">
-            {plan.name} goes off sale at its current price and the same plan goes on sale at the
-            new one, with the same features.{' '}
+            {plan.name} goes off sale at its current price and the same plan goes on sale at the new
+            one, with the same features.{' '}
             {plan.subscribers
               ? `${plan.subscribers} ${plan.subscribers === 1 ? 'person' : 'people'} already
                  subscribed will keep paying ${formatMoney(plan.amountMinor, plan.currency)}.`
@@ -527,15 +566,52 @@ function Reprice({ plan, onClose, onDone }) {
   );
 }
 
-function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive, onReprice }) {
+function Plans({
+  plans,
+  loading,
+  busy,
+  onCompose,
+  onEdit,
+  onRetry,
+  onArchive,
+  onReprice,
+  onOfferYearly,
+}) {
+  /*
+    Which monthly tiers are already sold by the year.
+
+    Matched on `yearlyOf` rather than on the name, because a name is not
+    unique -- the whole point of the pair is that both rows are called the
+    same thing, and matching on it would hide the action for a different tier
+    that happened to share a word.
+  */
+  const soldByTheYear = new Set(
+    (plans ?? [])
+      .filter((plan) => plan.interval === 'yearly' && plan.active && plan.yearlyOf)
+      .map((plan) => String(plan.yearlyOf)),
+  );
+
+  /*
+    Only a monthly tier can be offered as a year, and only one that is
+    actually buyable: the server derives the yearly price from this plan's
+    amount and refuses a tier with no Flutterwave id behind it, so showing
+    the action for one would be offering a button that always fails.
+  */
+  const canOfferYearly = (plan) =>
+    plan.active &&
+    plan.kind !== 'free' &&
+    plan.interval === 'monthly' &&
+    Boolean(plan.flwPlanId) &&
+    !soldByTheYear.has(String(plan._id));
+
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col">
           <h2 className="text-tittle_Medium font-bold text-ink">Plans</h2>
           <p className="text-body_Small text-ink-soft">
-            Changing a price makes a new plan at the new price. Anyone already subscribed
-            keeps the price they agreed to.
+            Changing a price makes a new plan at the new price. Anyone already subscribed keeps the
+            price they agreed to.
           </p>
         </div>
 
@@ -636,6 +712,16 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive, on
                         >
                           Change price
                         </button>
+                        {canOfferYearly(plan) && (
+                          <button
+                            type="button"
+                            onClick={() => onOfferYearly(plan)}
+                            disabled={busy === plan._id}
+                            className="text-ink-soft transition-colors hover:text-ink disabled:opacity-50"
+                          >
+                            Sell by the year
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onArchive(plan)}
@@ -716,6 +802,16 @@ function Plans({ plans, loading, busy, onCompose, onEdit, onRetry, onArchive, on
                       >
                         Change price
                       </button>
+                      {canOfferYearly(plan) && (
+                        <button
+                          type="button"
+                          onClick={() => onOfferYearly(plan)}
+                          disabled={busy === plan._id}
+                          className="text-ink-soft transition-colors hover:text-ink disabled:opacity-50"
+                        >
+                          Sell by the year
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onArchive(plan)}
@@ -935,7 +1031,10 @@ function PlanForm({ plan, onClose, onSaved }) {
             </div>
 
             <div className="grid grid-cols-[1fr_7rem] gap-3">
-              <Field label="Price" hint="Charged every period. Changeable later, but only for new subscribers.">
+              <Field
+                label="Price"
+                hint="Charged every period. Changeable later, but only for new subscribers."
+              >
                 <input
                   type="number"
                   inputMode="decimal"
@@ -1246,5 +1345,189 @@ function Toggle({ checked, busy, label, onChange }) {
         <span className="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
       </span>
     </label>
+  );
+}
+
+/**
+ * What a year costs against paying twelve months.
+ *
+ * The setting and the endpoints behind it already existed and nothing called
+ * them: a discount could be read and written over the API and by nothing a
+ * person could click, so the only way to sell a plan by the year was a
+ * hand-made request. That is the same shape of gap as a page built and never
+ * routed to -- it ships, it works, and nobody can reach it.
+ *
+ * Basis points on the wire, a percentage on the screen. A percentage with a
+ * decimal in it is the kind of number that arrives as 0.2 when somebody meant
+ * 20, and this one multiplies every yearly price.
+ */
+function YearlyDiscount({ plans, onSay, onError }) {
+  const [setting, setSetting] = useState(null);
+  const [percent, setPercent] = useState('');
+  const [note, setNote] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [outOfStep, setOutOfStep] = useState([]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const next = await adminApi.billing.yearlyDiscount();
+      setSetting(next);
+      setPercent(String((next.discountBps ?? 0) / 100));
+      setNote(next.note ?? '');
+    } catch {
+      // Not fatal to the page. The plans above are why somebody opened this
+      // screen, and failing the whole view over one setting would be worse
+      // than showing the setting as unavailable.
+      setSetting(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const maxPercent = (setting?.maxBps ?? 0) / 100;
+
+  const save = async (event) => {
+    event.preventDefault();
+
+    const asNumber = Number(percent);
+    if (!Number.isFinite(asNumber) || asNumber < 0) {
+      onError('The discount has to be a number, and not a negative one.');
+      return;
+    }
+
+    /*
+      Rounded here as well as checked on the server, because 12.345% is a
+      fraction of a basis point and the server takes whole ones. Doing it
+      quietly is right: nobody means the third decimal place of a percentage,
+      and refusing the form over it would be pedantry.
+    */
+    const discountBps = Math.round(asNumber * 100);
+
+    setSaving(true);
+    try {
+      const result = await adminApi.billing.setYearlyDiscount({
+        discountBps,
+        note: note.trim() || undefined,
+      });
+      setOutOfStep(result.outOfStep ?? []);
+      onSay(
+        discountBps === 0
+          ? 'A year now costs the same as twelve months.'
+          : `A year is now ${asNumber}% off twelve months.`,
+      );
+      await load();
+    } catch (err) {
+      onError(err?.response?.data?.message || 'That discount could not be saved.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const yearlyCount = (plans ?? []).filter(
+    (plan) => plan.interval === 'yearly' && plan.active,
+  ).length;
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-title_Small font-bold text-ink">Paying by the year</h2>
+        <p className="text-body_Small text-ink-soft">
+          How much cheaper a year is than twelve months. It is applied when a plan is first offered
+          as a year and frozen onto it, so changing this never reprices what somebody is already
+          paying.
+        </p>
+      </div>
+
+      <form
+        onSubmit={save}
+        className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+          <label className="flex flex-col gap-1">
+            <span className="text-label_Small font-semibold text-ink">Discount</span>
+            <span className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                max={maxPercent || undefined}
+                step="0.5"
+                value={percent}
+                onChange={(event) => setPercent(event.target.value)}
+                disabled={loading || saving}
+                className="h-11 w-28 rounded-lg border border-line bg-surface px-3 text-body_Medium tabular-nums text-ink"
+              />
+              <span className="text-body_Medium text-ink-soft">% off</span>
+            </span>
+          </label>
+
+          <label className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-label_Small font-semibold text-ink">
+              Why, for whoever reads this later
+            </span>
+            <input
+              type="text"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              disabled={loading || saving}
+              placeholder="Optional"
+              className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={loading || saving}
+            className="h-11 shrink-0 rounded-full bg-brand px-5 text-label_Large font-semibold text-white disabled:opacity-60"
+          >
+            {saving ? 'Saving...' : 'Save'}
+          </button>
+        </div>
+
+        <p className="text-label_Small text-ink-faint">
+          {loading
+            ? 'Reading the current setting...'
+            : setting
+              ? `The most it can be is ${maxPercent}%. A paid plan priced at nothing is not a free tier, it is a subscription that charges nobody. ${
+                  yearlyCount === 0
+                    ? 'No plan is sold by the year yet. Use "Sell by the year" on a monthly plan above.'
+                    : `${yearlyCount} ${yearlyCount === 1 ? 'plan is' : 'plans are'} sold by the year.`
+                }`
+              : 'The current setting could not be read.'}
+        </p>
+      </form>
+
+      {/*
+        Named, not counted, and never repriced for them. Each one is a price
+        somebody may already be paying, so bringing it into line is a decision
+        taken one plan at a time with "Change price".
+      */}
+      {outOfStep.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-4">
+          <p className="text-body_Small font-bold text-ink">
+            {outOfStep.length === 1
+              ? 'One yearly plan was priced at a different discount'
+              : `${outOfStep.length} yearly plans were priced at a different discount`}
+          </p>
+          <p className="text-body_Small text-ink-soft">
+            They have not changed. Each is a price people may be paying, so use &ldquo;Change
+            price&rdquo; on the ones you want brought into line.
+          </p>
+          <ul className="flex flex-col gap-1">
+            {outOfStep.map((plan) => (
+              <li key={plan._id} className="text-label_Medium text-ink-soft">
+                {plan.name} &mdash; {formatMoney(plan.amountMinor, plan.currency)} at{' '}
+                {(plan.madeAtBps ?? 0) / 100}% off
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }

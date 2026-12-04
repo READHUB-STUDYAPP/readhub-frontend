@@ -131,6 +131,53 @@ export const adminApi = {
       return data;
     },
 
+    /**
+     * What a year costs against paying twelve months.
+     *
+     * Read as basis points, because a percentage with a decimal point in it
+     * is the kind of number that arrives as 0.2 when somebody meant 20.
+     */
+    async yearlyDiscount() {
+      const { data } = await axiosConfig.get(apiEndpoints.ADMIN_BILLING_YEARLY_DISCOUNT);
+      return {
+        discountBps: data?.discountBps ?? 0,
+        maxBps: data?.maxBps ?? 0,
+        note: data?.note,
+        changedAt: data?.changedAt,
+      };
+    },
+
+    /**
+     * Sets it, and says which yearly plans no longer match.
+     *
+     * The ones already on sale are not repriced by this. Each is a price
+     * somebody may be paying, so bringing one into line is a decision taken
+     * per plan -- `outOfStep` is the list, not a warning to dismiss.
+     */
+    async setYearlyDiscount(payload) {
+      const { data } = await axiosConfig.patch(apiEndpoints.ADMIN_BILLING_YEARLY_DISCOUNT, payload);
+      return {
+        setting: data?.setting ?? null,
+        outOfStep: Array.isArray(data?.outOfStep) ? data.outOfStep : [],
+      };
+    },
+
+    /**
+     * Sells an existing monthly tier by the year as well.
+     *
+     * The price is derived on the server from the monthly amount and the
+     * discount in force -- never sent from here. One place for the
+     * arithmetic means the saving a plans page advertises is the saving the
+     * card is actually charged.
+     */
+    async offerYearly(planId) {
+      const { data } = await axiosConfig.post(
+        `${apiEndpoints.ADMIN_BILLING_PLANS}/${planId}/offer-yearly`,
+        {},
+      );
+      return data;
+    },
+
     /** Takes a plan off sale. Never deletes it: people are subscribed to it. */
     async archivePlan(planId) {
       const { data } = await axiosConfig.delete(`${apiEndpoints.ADMIN_BILLING_PLANS}/${planId}`);

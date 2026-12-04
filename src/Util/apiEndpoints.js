@@ -18,6 +18,10 @@ export const apiEndpoints = {
   ADMIN_BILLING_RECONCILE: 'admin/billing/reconcile',
   ADMIN_BILLING_PLANS: 'admin/billing/plans',
   ADMIN_BILLING_FEATURES: 'admin/billing/features',
+  // What a year costs against twelve months. One setting, applied when a
+  // yearly plan is derived and frozen onto it, so changing it later never
+  // silently reprices what somebody is already paying.
+  ADMIN_BILLING_YEARLY_DISCOUNT: 'admin/billing/yearly-discount',
 
   // The audit trail. Read-only by design: there is no edit or delete
   // endpoint, because a log an administrator can tidy proves nothing.
