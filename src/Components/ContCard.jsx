@@ -11,6 +11,7 @@ const ContCard = ({
   progPercent,
   continueRead,
   className,
+  dense = false,
   file,
   coverImage,
   onDelete,
@@ -38,8 +39,22 @@ const ContCard = ({
     <div
       className={`bg-surface p-4 rounded-[10px] ${className ?? "mb-8"}`}
     >
-      <div className="flex gap-4 mb-4">
-        <div className="h-[136px] w-[110px] shrink-0 rounded-[10px] bg-primary max-xsm:w-[100px] max-xsm:h-[120px] overflow-hidden">
+      {/*
+        `dense` is the dashboard's version of this card.
+
+        Two of these sit side by side there, under a row of tiles and above a
+        shelf of suggestions, so a 110px cover makes the section taller than
+        everything around it put together. The Library shows one per row with
+        nothing competing for the height, and keeps the larger cover.
+      */}
+      <div className={`flex ${dense ? "gap-3 mb-3" : "gap-4 mb-4"}`}>
+        <div
+          className={`shrink-0 overflow-hidden rounded-[10px] bg-primary ${
+            dense
+              ? "h-[84px] w-[60px]"
+              : "h-[136px] w-[110px] max-xsm:w-[100px] max-xsm:h-[120px]"
+          }`}
+        >
           <img
             src={coverImage || `/note_stack.svg`}
             alt="books"
@@ -55,7 +70,9 @@ const ContCard = ({
           in the middle of an otherwise empty card. `min-w-0` is what lets it
           shrink on a narrow screen instead of pushing the cover off the edge.
         */}
-        <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
+        <div
+          className={`flex min-w-0 flex-1 flex-col justify-between ${dense ? "gap-1.5" : "gap-3"}`}
+        >
           {/*
             The title and this book's actions share a row.
 
@@ -64,7 +81,11 @@ const ContCard = ({
             a word. In a row the title simply ends where the buttons begin.
           */}
           <div className="flex items-start gap-2">
-            <p className="min-w-0 flex-1 text-tittle_Medium text-ink font-semibold leading-snug line-clamp-2">
+            <p
+              className={`min-w-0 flex-1 text-ink font-semibold leading-snug line-clamp-2 ${
+                dense ? "text-label_Large" : "text-tittle_Medium"
+              }`}
+            >
               {fileName}
             </p>
 
@@ -168,7 +189,9 @@ const ContCard = ({
         */}
         <button
           onClick={onOpen}
-          className="h-[46px] w-full rounded-[11px] bg-brand-wash text-primary font-semibold flex justify-center items-center gap-1 transition-colors hover:bg-primary/15 active:bg-primary/20"
+          className={`w-full rounded-[11px] bg-brand-wash text-primary font-semibold flex justify-center items-center gap-1 transition-colors hover:bg-primary/15 active:bg-primary/20 ${
+            dense ? "h-[40px] text-label_Large" : "h-[46px]"
+          }`}
         >
           <img src="/play_arrow.svg" alt="" className="w-[24px]" />
           {continueRead}
