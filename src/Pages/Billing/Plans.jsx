@@ -33,35 +33,99 @@ import { communitiesApi } from '../../services/communities';
  * the address bar's.
  */
 
-/** What each feature key is called in front of a reader. */
-const FEATURE_NAMES = {
-  'buddies.extraActivePairs': 'reading buddies at once',
-  'buddies.advancedFilters': 'Advanced buddy matching',
-  'communities.create': 'communities you run at once',
-  'communities.unlimitedGroups': 'reading groups per community',
-  'communities.customCover': 'Custom community cover',
-  'reader.offlineDownloads': 'books kept offline',
-  'insights.advancedStatistics': 'Advanced reading statistics',
-};
-
-/** Features that are a yes/no rather than an amount. */
-const SWITCHES = new Set([
-  'buddies.advancedFilters',
-  'communities.customCover',
-  'insights.advancedStatistics',
-]);
-
 /**
  * One entitlement, as a line a person can read.
  *
- * `limit: null` is no ceiling, which reads as "Unlimited"; a number reads as
- * the number. A switch has no number at all and is named on its own.
+ * A function per key rather than a noun plus a number, because the two forms
+ * are not the same sentence: "Unlimited reading buddies" and "5 reading
+ * buddies at once" do not share a shape, and forcing them to produced
+ * "Unlimited reading buddies at once", which reads like a limit on
+ * simultaneity rather than the absence of one.
+ *
+ * `limit: null` is no ceiling. It is the one case worth spelling out --
+ * printed as a number it would say "null reading buddies".
+ *
+ * The same wording as the phone, deliberately. Somebody comparing the two
+ * screens is comparing prices, and a feature described differently in each
+ * place looks like a different feature.
  */
+const FEATURE_LINES = {
+  'buddies.extraActivePairs': (limit) =>
+    limit === null ? 'Unlimited reading buddies' : `${limit} reading buddies at once`,
+
+  'buddies.advancedFilters': () => 'Advanced buddy matching',
+
+  'reader.offlineDownloads': (limit) =>
+    limit === null ? 'Unlimited books offline' : `${limit} books offline`,
+
+  'communities.create': (limit) =>
+    limit === null
+      ? 'Unlimited communities'
+      : limit === 1
+        ? 'Run 1 community'
+        : `Run ${limit} communities at once`,
+
+  'communities.unlimitedGroups': (limit) =>
+    limit === null
+      ? 'Unlimited reading groups in this community'
+      : `${limit} reading groups in this community`,
+
+  'communities.customCover': () => 'A custom cover for the community',
+
+  'insights.advancedStatistics': () => 'Advanced reading stats',
+};
+
 function entitlementLine({ feature, limit }) {
-  const name = FEATURE_NAMES[feature] ?? feature;
-  if (SWITCHES.has(feature)) return name;
-  if (limit === null || limit === undefined) return `Unlimited ${name}`;
-  return `${limit} ${name}`;
+  const line = FEATURE_LINES[feature];
+  if (!line) return feature;
+  return line(limit === undefined ? null : limit);
+}
+
+/**
+ * What a longer period saves, in the server's own figures.
+ *
+ * Months first, because "2 months free" is what the saving means to somebody
+ * deciding, and the amount is what it means to their bank. Rounded DOWN: at a
+ * 20% yearly discount the true figure is 2.4 months, and a page that rounded
+ * up would be promising a third month nobody is giving away.
+ *
+ * Nothing is multiplied here. `savingMinor` and `monthlyMinor` both arrive
+ * worked out, because the only safe place to subtract two prices is the side
+ * that charges them -- a figure derived in a browser drifts from the amount
+ * actually charged the moment either price changes.
+ */
+function savingLine(plan) {
+  const saving = plan.savingMinor;
+  if (!saving || saving <= 0) return null;
+
+  const monthly = plan.monthlyMinor;
+  if (monthly > 0) {
+    const monthsFree = Math.floor(saving / monthly);
+    if (monthsFree >= 1) {
+      return monthsFree === 1 ? '1 month free' : `${monthsFree} months free`;
+    }
+  }
+
+  const amount = formatMoney(saving, plan.currency);
+  return amount ? `Save ${amount}` : null;
+}
+
+/**
+ * What the button says.
+ *
+ * "Go Pro" rather than "Choose", which says nothing about what is being
+ * chosen. The tier is the plan's own name with the audience word taken off
+ * the front -- the catalogue calls them "Reader Basic" and "Reader Pro"
+ * because an administrator has to tell reader plans from community ones, and
+ * a reader looking at their own plans does not.
+ */
+function buyLabel(plan, bestValue) {
+  const tier = String(plan.name ?? '')
+    .replace(/^(reader|community)\b\s*/i, '')
+    .trim();
+
+  const label = tier ? `Go ${tier}` : 'Choose';
+  return bestValue ? `${label} — Best Value` : label;
 }
 
 export default function Plans() {
@@ -222,6 +286,22 @@ export default function Plans() {
     subject is written here, on the way out, rather than at each call site —
     one door, and nothing can leave through it unlabelled.
   */
+  /*
+    The one plan that saves the most, and only if something does.
+
+    Marked rather than decided per card: "Best Value" on two plans at once is
+    not a recommendation, it is noise. An empty catalogue, or one where
+    nothing is paired to a monthly price, leaves it unset and no card claims
+    anything.
+  */
+  const bestValueId = plans.reduce(
+    (best, plan) =>
+      (plan.savingMinor ?? 0) > (best.saving ?? 0)
+        ? { id: String(plan._id), saving: plan.savingMinor }
+        : best,
+    { id: null, saving: 0 },
+  ).id;
+
   const leaveForPayment = (link, subject) => {
     rememberCheckoutSubject(subject);
     // Assigning `href` pushes, so Back from Flutterwave returns here to the
@@ -336,7 +416,7 @@ export default function Plans() {
       <p className="text-body_Medium text-ink-soft">
         {forCommunity
           ? `A plan for ${whom}. It raises what the whole community can do — its reading groups and its cover — for everyone in it, and it is paid for by the community rather than by any one member.`
-          : 'Everything you need to build a reading habit is free. A plan raises the limits on the few things that have one.'}
+          : 'Reading on ReadHub is free, forever. A plan just removes the limits.'}
       </p>
 
       {/*
@@ -456,6 +536,7 @@ export default function Plans() {
             // same product at two intervals would match each other.
             const isCurrent = currentPlanId != null && currentPlanId === String(plan._id);
             const price = formatMoney(plan.amountMinor, plan.currency);
+            const saving = savingLine(plan);
 
             return (
               <article
@@ -469,17 +550,25 @@ export default function Plans() {
                   )}
                 </div>
 
-                <p className="flex flex-wrap items-baseline gap-1.5">
-                  <span className="text-headline_Small font-extrabold tabular-nums text-ink">
-                    {/* An unreadable amount must not render as free. */}
-                    {price ?? 'Price unavailable'}
-                  </span>
-                  {price && (
-                    <span className="text-label_Medium text-ink-faint">
-                      {intervalWords(plan.interval)}
+                <div className="flex flex-col gap-1">
+                  <p className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="text-headline_Small font-extrabold tabular-nums text-ink">
+                      {/* An unreadable amount must not render as free. */}
+                      {price ?? 'Price unavailable'}
                     </span>
+                    {price && (
+                      <span className="text-label_Medium text-ink-faint">
+                        / {intervalWords(plan.interval)}
+                      </span>
+                    )}
+                  </p>
+
+                  {/* Only where the server sent a saving, which it does only
+                      for a plan paired to the monthly one it undercuts. */}
+                  {saving && (
+                    <p className="text-label_Medium font-semibold text-success">{saving}</p>
                   )}
-                </p>
+                </div>
 
                 <ul className="flex flex-1 flex-col gap-2">
                   {(plan.entitlements ?? []).map((row) => (
@@ -521,7 +610,7 @@ export default function Plans() {
                         ? 'Opening checkout…'
                         : subscribed
                           ? 'Cancel current plan first'
-                          : 'Choose'}
+                          : buyLabel(plan, plan._id === bestValueId)}
                   </button>
                 ) : (
                   <p className="text-label_Medium text-ink-faint">
