@@ -5,6 +5,7 @@ import {
   FiFileText,
   FiHome,
   FiMoreHorizontal,
+  FiSettings,
   FiShoppingBag,
   FiTarget,
   FiUser,
@@ -14,6 +15,8 @@ import {
 import { NavLink, useLocation } from 'react-router-dom';
 
 import { ReadHubImages } from '../assets/asset';
+import { apiEndpoints } from '../Util/apiEndpoints';
+import axiosConfig from '../Util/axiosConfig';
 import useShopOpen from '../Util/useShopOpen';
 import ThemeToggle from './ThemeToggle';
 
@@ -29,18 +32,56 @@ import ThemeToggle from './ThemeToggle';
  * The two are the same component's two halves rather than two components, so a
  * destination cannot be added to one and forgotten in the other.
  */
-const DESTINATIONS = [
-  { to: '/home', label: 'Home', Icon: FiHome },
-  { to: '/library', label: 'Library', Icon: FiBookOpen },
-  { to: '/notes', label: 'Notes', Icon: FiFileText },
-  { to: '/explore', label: 'Explore', Icon: FiCompass },
-  { to: '/marketplace', label: 'Bookshop', Icon: FiShoppingBag },
-  { to: '/communities', label: 'Communities', Icon: FiUsers },
-  { to: '/buddies', label: 'Buddies', Icon: FiUserPlus },
-  { to: '/groups', label: 'Groups', Icon: FiUsers },
-  { to: '/focus', label: 'Focus', Icon: FiTarget },
-  { to: '/profile', label: 'Profile', Icon: FiUser },
+/**
+ * The destinations, in the groups the sidebar draws them in.
+ *
+ * Eleven links in one undifferentiated column is a list to be read rather
+ * than a menu to be used: nothing tells you that Buddies and Groups are the
+ * same kind of thing, or that Settings is not somewhere you go to read. The
+ * groups are the structure, and the headings name it.
+ *
+ * The first group has no heading. It is what this app is for, and a reader
+ * opening the sidebar to get back to their Library should not have to read a
+ * category name first.
+ */
+const NAV_GROUPS = [
+  {
+    heading: null,
+    items: [
+      { to: '/home', label: 'Home', Icon: FiHome },
+      { to: '/library', label: 'Library', Icon: FiBookOpen },
+      { to: '/notes', label: 'Notes', Icon: FiFileText },
+      { to: '/focus', label: 'Focus', Icon: FiTarget },
+      { to: '/explore', label: 'Explore', Icon: FiCompass },
+      { to: '/marketplace', label: 'Bookshop', Icon: FiShoppingBag },
+    ],
+  },
+  {
+    heading: 'People',
+    items: [
+      { to: '/communities', label: 'Communities', Icon: FiUsers },
+      { to: '/buddies', label: 'Buddies', Icon: FiUserPlus },
+      { to: '/groups', label: 'Groups', Icon: FiUsers },
+    ],
+  },
+  {
+    heading: 'Account',
+    items: [
+      { to: '/profile', label: 'Profile', Icon: FiUser },
+      { to: '/profile/settings', label: 'Settings', Icon: FiSettings },
+    ],
+  },
 ];
+
+/*
+  One flat list, derived rather than written twice.
+
+  The phone bar and the More sheet both partition this, and a destination
+  added to a group but missing here would exist on a desktop and nowhere
+  else -- which is the exact failure the two halves of this component were
+  written as one component to prevent.
+*/
+const DESTINATIONS = NAV_GROUPS.flatMap((group) => group.items);
 
 /**
  * The destinations the phone bar carries directly.
@@ -120,7 +161,42 @@ export default function AppShell({ children }) {
     approves it, and the link arrives with the stock.
   */
   const shopOpen = useShopOpen();
-  const destinations = DESTINATIONS.filter((item) => item.to !== '/marketplace' || shopOpen);
+  const visible = (item) => item.to !== '/marketplace' || shopOpen;
+  const destinations = DESTINATIONS.filter(visible);
+
+  /*
+    A group whose every link is hidden is dropped rather than drawn as a
+    heading over nothing. Only the Bookshop is conditional today, so this
+    cannot fire yet -- but a heading floating above an empty space is the
+    kind of thing that appears the first time somebody gates a second link
+    and nobody notices.
+  */
+  const groups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(visible),
+  })).filter((group) => group.items.length > 0);
+
+  /*
+    Who is signed in, for the sidebar chip. Failures are silent: the chip
+    falls back to a placeholder and a generic name, and the shell every
+    screen depends on must not refuse to render because one avatar did.
+  */
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    axiosConfig
+      .get(apiEndpoints.USER_PROFILE)
+      .then(({ data }) => {
+        if (!cancelled) setUser(data?.user ?? null);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const tabs = destinations.filter((item) => PRIMARY.includes(item.to));
   const overflow = destinations.filter((item) => !PRIMARY.includes(item.to));
@@ -157,13 +233,59 @@ export default function AppShell({ children }) {
           </span>
         </NavLink>
 
-        <nav className="flex flex-1 flex-col gap-1" aria-label="Main">
-          {destinations.map((item) => (
-            <SidebarLink key={item.to} item={item} />
+        {/*
+          `overflow-y-auto` on the nav, not the aside.
+
+          The masthead and the account chip are pinned; only the links scroll.
+          Eleven of them plus both of those is taller than a 720p laptop
+          viewport, and before this the whole sidebar scrolled -- which took
+          the logo off the top of the screen.
+        */}
+        <nav className="flex flex-1 flex-col gap-4 overflow-y-auto" aria-label="Main">
+          {groups.map((group) => (
+            <div key={group.heading ?? 'main'} className="flex flex-col gap-1">
+              {group.heading && (
+                <p className="px-4 pb-1 text-label_Small font-semibold uppercase tracking-wide text-ink-faint">
+                  {group.heading}
+                </p>
+              )}
+              {group.items.map((item) => (
+                <SidebarLink key={item.to} item={item} />
+              ))}
+            </div>
           ))}
         </nav>
 
-        <div className="border-t border-line pt-4">
+        {/*
+          Who is signed in.
+
+          The sidebar is the one piece of chrome on every screen, so it is
+          where "this is your account" belongs -- and on a shared or family
+          computer it is the only thing that answers "whose library am I
+          looking at" without navigating away.
+        */}
+        <div className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
+          <NavLink
+            to="/profile"
+            className="flex items-center gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-surface-variant"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-variant">
+              <img
+                src={user?.profilePicture || '/profile.svg'}
+                alt=""
+                className={
+                  user?.profilePicture ? 'h-full w-full object-cover' : 'h-[22px] w-[22px]'
+                }
+              />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-label_Large font-semibold text-ink">
+                {user?.username || 'Reader'}
+              </span>
+              <span className="truncate text-label_Small text-ink-faint">View profile</span>
+            </span>
+          </NavLink>
+
           <ThemeToggle />
         </div>
       </aside>

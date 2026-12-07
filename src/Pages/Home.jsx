@@ -45,16 +45,16 @@ function greetingFor(date = new Date()) {
  */
 function StatTile({ icon, tint, value, label }) {
   return (
-    <div className="flex flex-col gap-3 rounded-xl bg-surface p-4">
+    <div className="flex flex-col gap-2 rounded-xl bg-surface p-3.5">
       <span
-        className="flex h-9 w-9 items-center justify-center rounded-[10px] text-white"
+        className="flex h-8 w-8 items-center justify-center rounded-[9px] text-white"
         style={{ backgroundColor: tint }}
       >
         {icon}
       </span>
       {/* tabular-nums so a row of tiles does not jitter as the figures tick. */}
-      <span className="text-tittle_Large font-bold tabular-nums text-ink">{value}</span>
-      <span className="text-label_Medium text-ink-soft">{label}</span>
+      <span className="text-[22px] font-bold leading-none tabular-nums text-ink">{value}</span>
+      <span className="text-[11px] leading-tight text-ink-soft">{label}</span>
     </div>
   );
 }
@@ -71,21 +71,21 @@ function StatTile({ icon, tint, value, label }) {
 function LockedHoursTile({ canOffer, onSeePlans }) {
   const body = (
     <>
-      <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-brand-wash">
-        <FiClock size={18} className="text-brand" aria-hidden="true" />
+      <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-brand-wash">
+        <FiClock size={16} className="text-brand" aria-hidden="true" />
       </span>
-      <span className="text-tittle_Large font-bold text-ink-faint" aria-hidden="true">
+      <span className="text-[22px] font-bold leading-none text-ink-faint" aria-hidden="true">
         —
       </span>
-      <span className="text-label_Medium text-ink-soft">
+      <span className="text-[11px] leading-tight text-ink-soft">
         Total Hours
         <span className="sr-only">: not shown on your plan</span>
       </span>
-      {canOffer && <span className="text-label_Small font-semibold text-brand">See plans</span>}
+      {canOffer && <span className="text-[11px] font-semibold text-brand">See plans</span>}
     </>
   );
 
-  const shell = "flex flex-col gap-3 rounded-xl bg-surface p-4";
+  const shell = "flex flex-col gap-2 rounded-xl bg-surface p-3.5";
 
   if (!canOffer) return <div className={shell}>{body}</div>;
 
@@ -117,7 +117,6 @@ const Home = () => {
   } = useFiles();
 
   const [user, setUser] = useState(null);
-  const [image, setImage] = useState(null);
   const [stats, setStats] = useState(null);
   const [noteCount, setNoteCount] = useState(0);
   const [suggested, setSuggested] = useState([]);
@@ -131,7 +130,6 @@ const Home = () => {
       try {
         const { data } = await axiosConfig.get(apiEndpoints.USER_PROFILE);
         setUser(data.user);
-        setImage(data.user.profilePicture);
       } catch (error) {
         console.error("Error fetching user profile:", error);
       } finally {
@@ -304,23 +302,14 @@ const Home = () => {
         the shell clips.
       */}
       <header className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="hidden h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-variant sm:flex">
-            <img
-              src={image || "/profile.svg"}
-              alt=""
-              className={image ? "h-full w-full object-cover" : "h-[26px] w-[26px]"}
-            />
-          </span>
-          <div className="flex min-w-0 flex-col">
-            <h1 className="truncate text-tittle_Large font-bold text-ink">
-              {greetingFor()}, {user?.username || "Reader"}
-            </h1>
-            <p className="truncate text-label_Medium text-ink-soft">
-              Let&rsquo;s hit your reading goal today!
-            </p>
-            <PlanBadge className="mt-1 max-w-full self-start" />
-          </div>
+        <div className="flex min-w-0 flex-col">
+          <h1 className="truncate text-tittle_Large font-bold text-ink">
+            {greetingFor()}, {user?.username || "Reader"}
+          </h1>
+          <p className="truncate text-label_Medium text-ink-soft">
+            Let&rsquo;s hit your reading goal today!
+          </p>
+          <PlanBadge className="mt-1 max-w-full self-start" />
         </div>
 
         <div
@@ -392,16 +381,25 @@ const Home = () => {
           className="relative flex min-h-[177px] flex-col justify-between overflow-hidden rounded-[20px] px-4 py-5 text-white"
           style={{ backgroundColor: "var(--brand-500)" }}
         >
-          <span className="absolute -top-[30px] right-10 h-[100px] w-[100px] rounded-full bg-white/20" />
-          <span className="absolute top-30 -left-[40px] h-[100px] w-[100px] rounded-full bg-white/20" />
+          {/*
+            The two decorative blooms.
 
-          <div className="relative z-10 flex items-center justify-between gap-3">
+            Pinned to the corners this card has nothing in, and behind
+            everything: one of them used to sit directly under the Start
+            Reading button, which made the button look like a rendering
+            fault rather than a control.
+          */}
+          <span className="pointer-events-none absolute -bottom-[45px] -right-[25px] h-[120px] w-[120px] rounded-full bg-white/10" />
+          <span className="pointer-events-none absolute -top-[55px] -left-[40px] h-[110px] w-[110px] rounded-full bg-white/10" />
+
+          <div className="relative z-10 flex flex-wrap items-center gap-3">
             <div className="flex items-center">
               <img src="/Group2.svg" alt="" className="h-[20px] w-[20px]" />
               <p className="pl-2 font-medium">Daily Reading Goal</p>
             </div>
             {/*
-              The shortcut to a reading session.
+              The shortcut to a reading session, beside the heading rather
+              than across the card from it.
 
               It is also the one-tap route to Focus now that the four
               shortcut tiles are gone: on a phone the bottom bar carries
@@ -411,7 +409,7 @@ const Home = () => {
             <button
               type="button"
               onClick={() => navigate("/focus")}
-              className="shrink-0 rounded-full bg-white/20 px-3 py-1.5 text-label_Small font-semibold text-white transition-colors hover:bg-white/30"
+              className="shrink-0 rounded-full bg-white/25 px-3.5 py-1.5 text-label_Small font-semibold text-white transition-colors hover:bg-white/40"
             >
               Start Reading
             </button>
@@ -422,9 +420,19 @@ const Home = () => {
               <p className="text-display_Medium leading-10 tabular-nums">{todayMinutesDisplay}</p>
               <p>/ {dailyGoal} min</p>
             </span>
-            <span className="mt-1 flex h-[14px] w-full overflow-hidden rounded-full bg-brand-wash">
+            {/*
+              A track the fill can be seen against.
+
+              `bg-brand-wash` is a near-white tint meant for a white page.
+              On this blue card it rendered as a full-width white bar, and
+              `bg-brand-strong` -- blue on blue -- was invisible inside it.
+              A reader at nought minutes was shown what reads as a completed
+              goal. Translucent white track, solid white fill: the only
+              pairing that stays legible at every value on this ground.
+            */}
+            <span className="mt-1 flex h-[12px] w-full overflow-hidden rounded-full bg-white/25">
               <span
-                className="h-full rounded-full bg-brand-strong transition-all duration-300"
+                className="h-full rounded-full bg-white transition-all duration-300"
                 style={{ width: `${progressPct}%` }}
               />
             </span>
@@ -480,6 +488,7 @@ const Home = () => {
                   coverImage={file.coverImageUrl}
                   file={file}
                   onOpen={() => openBook(file)}
+                  dense
                   className="flex h-full flex-col justify-between"
                 />
               );
@@ -527,23 +536,34 @@ const Home = () => {
       {(suggestedLoading || suggested.length > 0) && (
         <section className="flex flex-col gap-1">
           <h2 className="text-tittle_Medium font-semibold text-ink">Suggested for you</h2>
-          <p className="text-label_Medium text-ink-soft">Shared by other readers here</p>
+          <p className="text-label_Medium text-ink-soft">Based on your reading interests</p>
 
           <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {suggestedLoading
               ? [0, 1, 2, 3].map((key) => (
-                  <div key={key} className="h-[260px] animate-pulse rounded-xl bg-surface" />
+                  <div key={key} className="h-[300px] animate-pulse rounded-xl bg-surface" />
                 ))
               : suggested.map((book) => (
                   <article
                     key={book._id}
                     className="flex flex-col gap-2 rounded-xl bg-surface p-3"
                   >
+                    {/*
+                      The cover is capped and centred rather than filling the
+                      card.
+
+                      Four cards across a 6xl column are 235px wide, and a
+                      2:3 cover at that width is 350px tall -- the suggestion
+                      shelf came out taller than everything above it put
+                      together. Capping the width keeps the proportions a
+                      book cover actually has; cropping to a shorter box
+                      would cut the top off the artwork.
+                    */}
                     <img
                       src={book.coverImageUrl || "/note_stack.svg"}
                       alt={`Cover of ${book.title}`}
                       loading="lazy"
-                      className="aspect-[2/3] w-full rounded-lg bg-surface-variant object-cover"
+                      className="mx-auto aspect-[2/3] w-full max-w-[140px] rounded-lg bg-surface-variant object-cover"
                     />
                     <p className="line-clamp-2 text-label_Large font-semibold text-ink">
                       {book.title}
