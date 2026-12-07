@@ -167,9 +167,7 @@ export default function Explore() {
 
     try {
       const url =
-        'https://gutendex.com/books?search=' +
-        encodeURIComponent(trimmed) +
-        '&languages=en';
+        'https://gutendex.com/books?search=' + encodeURIComponent(trimmed) + '&languages=en';
       const response = await fetch(url);
       const data = await response.json();
       if (!response.ok) throw new Error(data?.detail || 'Unable to fetch books.');
@@ -227,15 +225,16 @@ export default function Explore() {
 
         Beside the Gutenberg row rather than instead of it, and above it: both
         answer "find me a book", and the difference worth drawing is that one
-        is free and out of copyright while the other is a Nigerian author
-        being paid. Saying so here is the whole reason this sits on Explore
-        and not in a corner of the profile menu.
+        is free and out of copyright while the other is an author being paid
+        for it. Saying so here is the whole reason this sits on Explore and
+        not in a corner of the profile menu.
       */}
       <section className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-tittle_Large font-bold text-ink">Bookshop</h2>
           <p className="text-label_Medium text-ink-soft">
-            Books by Nigerian authors, sold here and read in your library.
+            Stories straight from the authors who wrote them. Buy once, read forever in your
+            library.
           </p>
         </div>
         <button

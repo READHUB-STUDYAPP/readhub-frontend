@@ -342,6 +342,7 @@ It goes on sale straight away. Put it up?`,
       {editing && (
         <PlanForm
           plan={editing}
+          plans={plans}
           onClose={() => setEditing(null)}
           onSaved={async (message) => {
             setEditing(null);
@@ -888,7 +889,7 @@ function PlanStatus({ plan }) {
  * absent rather than disabled: the server refuses a price change outright, and
  * a greyed-out field that still shows the old number invites somebody to try.
  */
-function PlanForm({ plan, onClose, onSaved }) {
+function PlanForm({ plan, plans = [], onClose, onSaved }) {
   const isNew = !plan;
 
   const [name, setName] = useState(plan?.name ?? '');
@@ -898,6 +899,17 @@ function PlanForm({ plan, onClose, onSaved }) {
   const [currency, setCurrency] = useState(plan?.currency ?? 'NGN');
   const [price, setPrice] = useState('');
   const [grants, setGrants] = useState(() => grantsOf(plan));
+  /*
+    Which monthly plan this one is the same tier as.
+
+    `Sell by the year` sets this itself, and a plan made with the form above
+    has nobody to set it -- so a quarterly plan typed in by hand was a row
+    that happened to share a name with the monthly one, and the catalogue had
+    no way to say what three months saved. Stored as an id rather than
+    matched on the name, because two plans called the same thing are not
+    evidence of anything.
+  */
+  const [sameTierAs, setSameTierAs] = useState(plan?.sameTierAs ? String(plan.sameTierAs) : '');
 
   const [catalogue, setCatalogue] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -952,6 +964,9 @@ function PlanForm({ plan, onClose, onSaved }) {
           name: name.trim(),
           description: description.trim(),
           entitlements: built.entitlements,
+          // null clears the pairing; the server refuses one that would
+          // produce a wrong figure rather than no figure.
+          ...(plan.interval === 'monthly' ? {} : { sameTierAs: sameTierAs || null }),
         });
         await onSaved(`${name.trim()} updated.`);
       }
@@ -1000,6 +1015,42 @@ function PlanForm({ plan, onClose, onSaved }) {
             className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink outline-none focus:border-brand"
           />
         </Field>
+
+        {/*
+          Only for a longer period, and only on an existing plan.
+
+          A monthly plan is what the others are measured against rather than
+          one of them, and a plan being created has no id to pair with yet --
+          so this appears on the second visit, which is also when somebody
+          notices the saving line is missing.
+        */}
+        {!isNew && plan.interval !== 'monthly' && (
+          <Field
+            label="Same tier as"
+            hint="The monthly plan this is the same product as. It is what the saving on the card is measured against — without it, no saving is shown."
+          >
+            <select
+              value={sameTierAs}
+              onChange={(event) => setSameTierAs(event.target.value)}
+              className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-body_Medium text-ink outline-none focus:border-brand"
+            >
+              <option value="">Not part of a tier</option>
+              {plans
+                .filter(
+                  (row) =>
+                    row.interval === 'monthly' &&
+                    row.active &&
+                    row.audience === plan.audience &&
+                    row.currency === plan.currency,
+                )
+                .map((row) => (
+                  <option key={row._id} value={row._id}>
+                    {row.name} — {formatMoney(row.amountMinor, row.currency)} a month
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
 
         {isNew ? (
           <>
