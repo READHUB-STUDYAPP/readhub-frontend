@@ -1,54 +1,132 @@
-import React, { useState } from "react";
-import ContCard from "../Components/ContCard";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useFiles } from "../Context/FileContext";
-import { useEffect } from "react";
-import { apiEndpoints } from "../Util/apiEndpoints";
-import axiosConfig from "../Util/axiosConfig";
+import {
+  FiBookOpen,
+  FiCheck,
+  FiClock,
+  FiEdit3,
+  FiFileText,
+  FiPlus,
+  FiTrendingUp,
+  FiUploadCloud,
+} from "react-icons/fi";
+
+import ContCard from "../Components/ContCard";
 import LoadingContCard from "../Components/LoadingContCard";
 import PlanBadge from "../Components/PlanBadge";
 import UpgradeNudge from "../Components/UpgradeNudge";
+import { useFiles } from "../Context/FileContext";
+import { discoverApi, readerLabel } from "../services/discover";
+import { useCanOfferUpgrade } from "../services/billingSummary";
+import { apiEndpoints } from "../Util/apiEndpoints";
+import axiosConfig from "../Util/axiosConfig";
 import { isReading, pageOf } from "../Util/readingProgress";
 
 /**
- * The shortcuts under the reading goal.
+ * How the dashboard greets somebody.
  *
- * The tints stay fixed across themes on purpose: they identify the four
- * destinations the way a folder colour does, they are the same four the phone
- * app uses, and each is only ever a ground for a white glyph.
+ * By their clock, not the server's: "Good evening" at nine in the morning is
+ * the kind of small wrongness that makes a page feel like it is not actually
+ * looking at you.
  */
-const QUICK_ACTIONS = [
-  { label: 'Library', to: '/library', icon: '/library_books.svg', tint: 'var(--brand)' },
-  { label: 'Notes', to: '/notes', icon: '/note_stack.svg', tint: '#F59E0B' },
-  { label: 'Focus', to: '/focus', icon: '/lock_clock.svg', tint: '#10B981' },
-  { label: 'Explore', to: '/explore', icon: '/explore.svg', tint: '#A855F7' },
-];
+function greetingFor(date = new Date()) {
+  const hour = date.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
+/**
+ * One figure, with its own colour.
+ *
+ * The tints are fixed across themes on purpose -- they identify the four
+ * figures the way a folder colour does, and each is only ever a ground for a
+ * white glyph, so neither theme can make one unreadable.
+ */
+function StatTile({ icon, tint, value, label }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-surface p-4">
+      <span
+        className="flex h-9 w-9 items-center justify-center rounded-[10px] text-white"
+        style={{ backgroundColor: tint }}
+      >
+        {icon}
+      </span>
+      {/* tabular-nums so a row of tiles does not jitter as the figures tick. */}
+      <span className="text-tittle_Large font-bold tabular-nums text-ink">{value}</span>
+      <span className="text-label_Medium text-ink-soft">{label}</span>
+    </div>
+  );
+}
+
+/**
+ * The lifetime total, for a reader whose plan does not include it.
+ *
+ * Shaped like the tiles beside it rather than reusing the Profile page's
+ * LockedStat, which is built for a two-up grid of taller cards. The em dash
+ * is the point: `?? 0` would turn "we are not telling you" into "you have
+ * read nothing", which is the one thing the server went out of its way not
+ * to say.
+ */
+function LockedHoursTile({ canOffer, onSeePlans }) {
+  const body = (
+    <>
+      <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-brand-wash">
+        <FiClock size={18} className="text-brand" aria-hidden="true" />
+      </span>
+      <span className="text-tittle_Large font-bold text-ink-faint" aria-hidden="true">
+        —
+      </span>
+      <span className="text-label_Medium text-ink-soft">
+        Total Hours
+        <span className="sr-only">: not shown on your plan</span>
+      </span>
+      {canOffer && <span className="text-label_Small font-semibold text-brand">See plans</span>}
+    </>
+  );
+
+  const shell = "flex flex-col gap-3 rounded-xl bg-surface p-4";
+
+  if (!canOffer) return <div className={shell}>{body}</div>;
+
+  return (
+    <button
+      type="button"
+      onClick={onSeePlans}
+      className={`${shell} text-left transition-colors hover:bg-surface-variant`}
+    >
+      {body}
+    </button>
+  );
+}
 
 const Home = () => {
   const navigate = useNavigate();
-  const [continueRead, setContinueRead] = useState(false);
+  const canOffer = useCanOfferUpgrade();
+
   const {
     files,
     getProgress,
-    selectFile,
     setSelectedFile,
     currentPage,
     fetchBooks,
     loading,
     readingGoal,
     liveReadingMinutes,
+    highlights: highlightMap,
   } = useFiles();
+
   const [user, setUser] = useState(null);
   const [image, setImage] = useState(null);
   const [stats, setStats] = useState(null);
+  const [noteCount, setNoteCount] = useState(0);
+  const [suggested, setSuggested] = useState([]);
+  const [suggestedLoading, setSuggestedLoading] = useState(true);
+  const [addingId, setAddingId] = useState(null);
+  const [isFetchingUserInfo, setIsFetchingUserInfo] = useState(true);
 
-  const [isFetchingUserInfo, setIsFetchingUserInfo] = useState(false)
-
-  // for fetching the user details so that it displays the username
   useEffect(() => {
     const fetchUserProfile = async () => {
-
       setIsFetchingUserInfo(true);
       try {
         const { data } = await axiosConfig.get(apiEndpoints.USER_PROFILE);
@@ -56,8 +134,8 @@ const Home = () => {
         setImage(data.user.profilePicture);
       } catch (error) {
         console.error("Error fetching user profile:", error);
-      } finally{
-        setIsFetchingUserInfo(false)
+      } finally {
+        setIsFetchingUserInfo(false);
       }
     };
     fetchUserProfile();
@@ -76,101 +154,127 @@ const Home = () => {
         console.error("Error fetching book stats:", error);
       }
     };
-
     fetchStats();
   }, []);
 
+  /*
+    Notes are counted here rather than taken from the stats endpoint, which
+    does not return them. A failure is silent and leaves the count at zero
+    highlights-only: a dashboard that refuses to render because one tile could
+    not be filled is worse than a tile that is briefly low.
+  */
+  useEffect(() => {
+    const fetchNotes = async () => {
+      try {
+        const { data } = await axiosConfig.get(apiEndpoints.NOTES);
+        setNoteCount(Array.isArray(data) ? data.length : 0);
+      } catch (error) {
+        console.error("Error fetching notes:", error);
+      }
+    };
+    fetchNotes();
+  }, []);
+
+  useEffect(() => {
+    const fetchSuggested = async () => {
+      setSuggestedLoading(true);
+      try {
+        setSuggested(await discoverApi.recommended(4));
+      } catch (error) {
+        console.error("Error fetching recommendations:", error);
+        setSuggested([]);
+      } finally {
+        setSuggestedLoading(false);
+      }
+    };
+    fetchSuggested();
+  }, []);
+
   const dailyGoal = stats?.dailyGoal ?? readingGoal ?? 30;
-  const todayMinutes =
-    (stats?.todayReadingMinutes ?? 0) + (liveReadingMinutes || 0);
-  const todayMinutesRounded = Math.max(0, Math.round(todayMinutes));
-  const todayMinutesDisplay = Math.min(dailyGoal, todayMinutesRounded);
+  const todayMinutes = (stats?.todayReadingMinutes ?? 0) + (liveReadingMinutes || 0);
+  const todayMinutesDisplay = Math.min(dailyGoal, Math.max(0, Math.round(todayMinutes)));
   const progressPct =
-    dailyGoal > 0
-      ? Math.min(100, Math.round((todayMinutes / dailyGoal) * 100))
-      : 0;
+    dailyGoal > 0 ? Math.min(100, Math.round((todayMinutes / dailyGoal) * 100)) : 0;
   const remainingMinutes = Math.max(0, Math.ceil(dailyGoal - todayMinutes));
 
-  const openPdf = (file) => {
-    setSelectedFile(file);
-    navigate(`/viewpdf/${file._id}`);
-  };
+  /*
+    Books finished, counted the way the Library counts them.
 
-  const openEpub = (file) => {
-    setSelectedFile(file);
-    navigate(`/viewepub/${file._id}`);
-  };
+    The same arithmetic the Profile page used before this tile moved here, and
+    the same reason: a reader who sees eleven finished books in their Library
+    and fourteen on their dashboard trusts neither number.
+  */
+  const completedBooks = useMemo(() => {
+    const list = Array.isArray(files) ? files : [];
+    return list.reduce((count, book) => {
+      const id = book?._id;
+      const pages = Number(book?.pages || 0);
+      if (!id || !Number.isFinite(pages) || pages <= 0) return count;
 
-  function filterBooks(books) {
-    // Shared with the library, so the two screens cannot disagree about what
-    // "still reading" means -- and so a book of unknown length still counts.
-    return books.filter((b) => isReading(b, pageOf(b, currentPage)));
+      const page = Number(currentPage?.[id] ?? book?.lastPageRead ?? 0);
+      if (!Number.isFinite(page)) return count;
+
+      return page >= pages ? count + 1 : count;
+    }, 0);
+  }, [files, currentPage]);
+
+  const totalHighlights = useMemo(
+    () =>
+      Object.values(highlightMap || {}).reduce(
+        (sum, items) => sum + (Array.isArray(items) ? items.length : 0),
+        0,
+      ),
+    [highlightMap],
+  );
+
+  const openBook = useCallback(
+    (file) => {
+      setSelectedFile(file);
+      navigate(file.fileUrl?.endsWith(".pdf") ? `/viewpdf/${file._id}` : `/viewepub/${file._id}`);
+    },
+    [navigate, setSelectedFile],
+  );
+
+  const addSuggested = useCallback(async (book) => {
+    setAddingId(book._id);
+    try {
+      await discoverApi.add(book._id);
+      setSuggested((list) =>
+        list.map((entry) => (entry._id === book._id ? { ...entry, inLibrary: true } : entry)),
+      );
+    } catch (error) {
+      console.error("Error adding book:", error);
+    } finally {
+      setAddingId(null);
+    }
+  }, []);
+
+  // Shared with the Library, so the two screens cannot disagree about what
+  // "still reading" means -- and so a book of unknown length still counts.
+  const reading = (files || []).filter((book) => isReading(book, pageOf(book, currentPage)));
+
+  const hasAnyBook = Array.isArray(files) && files.length > 0;
+
+  if (isFetchingUserInfo) {
+    return (
+      <div className="flex flex-col gap-6 pb-10">
+        <div className="h-[60px] animate-pulse rounded-xl bg-[var(--border)]" />
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          {[0, 1, 2, 3, 4].map((key) => (
+            <div key={key} className="h-[128px] animate-pulse rounded-xl bg-[var(--border)]" />
+          ))}
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+          <div className="h-[177px] animate-pulse rounded-[20px] bg-[var(--border)]" />
+          <div className="h-[177px] animate-pulse rounded-[20px] bg-[var(--border)]" />
+        </div>
+        <LoadingContCard />
+      </div>
+    );
   }
 
-  const filtered = filterBooks(files);
-
   return (
-    <>
-    
-    {isFetchingUserInfo ? <div><div className="pb-30">
-      
-      <div className="flex pt-13 pb-[26px] justify-between items-center px-[16px]">
-        <div className="flex flex-row items-center">
-          <span className="flex h-[46px] w-[46px] bg-surface-variant rounded-full justify-center items-center animate-pulse">
-           
-          </span>
-          <span className="flex flex-col pl-1 w-fit">
-            <p className="bg-[var(--border)] h-3 animate-pulse rounded-[3px]">
-            </p>
-            <p className="w-20 mt-1 h-[17px] bg-[var(--border)] animate-pulse rounded-[3px]">
-            </p>
-          </span>
-        </div>
-        <div>
-          <div
-            className="w-40 h-[36px] bg-[var(--border)] animate-pulse rounded-full flex justify-center items-center px-3 sm:px-[24px] relative overflow-hidden"
-          >
-      
-          </div>
-        </div>
-      </div>
-
-      <div className="px-[16px] pb-[26px] xsm:text-[15px]">
-        <div className="bg-[var(--border)] animate-pulse min-h-[177px] rounded-[20px] relative overflow-hidden text-white px-[16px] py-[23px] flex flex-col justify-between">
-          <span className="flex h-[100px] w-[100px] bg-white/20 rounded-full absolute left-72 top-[-30px]"></span>
-          <span className="flex h-[100px] w-[100px] bg-white/20 rounded-full absolute top-30 left-[-40px]"></span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-4 gap-2 px-[16px] pb-5 sm:gap-4">
-        {[0, 1, 2, 3].map((key) => (
-          <div
-            key={key}
-            className="mx-auto h-[80px] w-full max-w-[96px] animate-pulse rounded-[15.89px] bg-[var(--border)]"
-          />
-        ))}
-      </div>
-
-      <div className="px-[16px] pb-10">
-        <div className="bg-surface px-[16px] min-h-[133px] rounded-[20px] py-[20px] flex flex-col justify-between ">
-          <p className="bg-[var(--border)] animate-pulse w-30 h-[18px] rounded-[3px]"></p>
-          <p className="bg-[var(--border)] animate-pulse w-40 h-[18px] leading-4 rounded-[3px]">
-          </p>
-          <p className="bg-[var(--border)] animate-pulse w-25 h-[18px] rounded-[3px]"></p>
-        </div>
-      </div>
-
-          <div className="px-4">
-            <div className="font-medium mb-5 bg-[var(--border)] animate-pulse h-[20px] w-40 rounded-[3px]"></div>
-            <LoadingContCard/>
-          </div>
-  
-    </div></div> 
-    
-    
-    
-    
-    : <div className="pb-30">
+    <div className="flex flex-col gap-6 pb-10">
       <style>{`
         @media (prefers-reduced-motion: reduce) {
           .rh-streak-glow,
@@ -190,185 +294,179 @@ const Home = () => {
           100% { transform: translateY(0) rotate(-2deg) scale(1); filter: saturate(1); }
         }
       `}</style>
-      <div className="flex pt-13 pb-[26px] justify-between items-center px-[16px]">
-        {/*
-          min-w-0 here, on the flex item itself.
 
-          A flex item's default min-width is auto, which is its content's
-          min-content width -- so putting min-w-0 only on the inner column did
-          nothing: this div still refused to shrink below the widest thing in
-          it, and the streak pill beside it cannot shrink either because its
-          text is nowrap. Below --breakpoint-xsm (23rem) the name is capped at
-          max-w-20 while the badge carried no cap that narrow, so the group's
-          min-content grew by the width of a plan name on exactly the
-          narrowest phones -- 320px and 360px Android -- and pushed the row
-          past the viewport, which nothing in the shell clips. The avatar is
-          shrink-0 so the truncation lands on the text, which is what has
-          somewhere to go.
-        */}
-        <div className="flex flex-row items-center min-w-0">
-          <span className="shrink-0 flex h-[46px] w-[46px] bg-surface-variant rounded-full justify-center items-center">
-            {image ? (
-              <img
-                src={image}
-                alt="profile"
-                className="w-[46px] h-[46px] rounded-full object-cover"
-              />
-            ) : (
-              <img
-                src="/profile.svg"
-                alt="profile placeholder"
-                className="w-[30px] h-[30px]"
-              />
-            )}
-          </span>
-          <span className="flex flex-col pl-1 min-w-0">
-            <p className="text-tittle_Small font-medium max-xsm:text-[12px]">
-              Welcome back
-            </p>
-            <p className="text-tittle_Large font-medium max-xsm:text-[17px] leading-7 max-xsm:max-w-20 max-sm:max-w-32 truncate">
-              {user ? user.username : "Reader"}
-            </p>
-            {/* Under the name rather than beside it: this row already carries
-                the streak pill, and on a phone there is no width left. The
-                caps track the name's exactly, so the badge can never be the
-                thing that decides how wide this column is. A plain max-w-*
-                here would be dead code -- PlanBadge's own max-w-full is
-                emitted later in Tailwind's sheet and wins -- but these are
-                inside media queries, which Tailwind emits later still. */}
-            <PlanBadge className="mt-1 max-xsm:max-w-20 max-sm:max-w-32 self-start" />
-          </span>
-        </div>
-        <div className="shrink-0">
-          <div
-            className="rh-streak-glow w-fit h-[36px] bg-[#ff5800]/40 border-1 border-[#ff5b04] text-[#ff5b04] font-medium rounded-full flex justify-center items-center px-3 sm:px-[24px] max-xsm:text-[13px] max-xsm:px-1 relative overflow-hidden"
-            style={{ animation: "rh_streak_glow 2.6s ease-in-out infinite" }}
-          >
-            <span className="absolute inset-[-10px] bg-[#ff5b04]/10 blur-xl opacity-40" />
-            <p className="truncate relative z-10">
-              {stats?.currentStreak ?? 0} day Reading streak{" "}
-            </p>
+      {/*
+        The greeting and the streak.
+
+        `min-w-0` on the left column and `shrink-0` on the pill: the pill's
+        text is nowrap and cannot shrink, so without this a long username
+        pushes the row past the viewport on a 320px phone, which nothing in
+        the shell clips.
+      */}
+      <header className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="hidden h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-variant sm:flex">
             <img
-              src="/fire.svg"
-              alt="fire"
-              className="rh-fire-alive w-[24px] max-xsm:w-[16px] relative z-10"
-              style={{ animation: "rh_fire_alive 1.35s ease-in-out infinite" }}
+              src={image || "/profile.svg"}
+              alt=""
+              className={image ? "h-full w-full object-cover" : "h-[26px] w-[26px]"}
             />
+          </span>
+          <div className="flex min-w-0 flex-col">
+            <h1 className="truncate text-tittle_Large font-bold text-ink">
+              {greetingFor()}, {user?.username || "Reader"}
+            </h1>
+            <p className="truncate text-label_Medium text-ink-soft">
+              Let&rsquo;s hit your reading goal today!
+            </p>
+            <PlanBadge className="mt-1 max-w-full self-start" />
           </div>
         </div>
-      </div>
 
-      <div className="px-[16px] pb-[26px] xsm:text-[15px]">
         <div
-          className="min-h-[177px] rounded-[20px] relative overflow-hidden text-white px-[16px] py-[23px] flex flex-col justify-between"
-          style={{ backgroundColor: 'var(--brand-500)' }}
+          className="rh-streak-glow relative flex h-9 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-[#ff5b04] bg-[#ff5800]/40 px-2 text-label_Medium font-medium text-[#ff5b04] sm:px-5"
+          style={{ animation: "rh_streak_glow 2.6s ease-in-out infinite" }}
         >
-          <span className="flex h-[100px] w-[100px] bg-white/20 rounded-full absolute left-72 top-[-30px]"></span>
-          <span className="flex h-[100px] w-[100px] bg-white/20 rounded-full absolute top-30 left-[-40px]"></span>
-          <div className="flex items-center">
-            <img src="/Group2.svg" alt="asset" className="w-[20px] h-[20px]" />
-            <p className="pl-2 font-medium">Daily Reading Goal</p>
+          <span className="pointer-events-none absolute inset-[-10px] bg-[#ff5b04]/10 opacity-40 blur-xl" />
+          <p className="relative z-10 whitespace-nowrap tabular-nums">
+            {stats?.currentStreak ?? 0} day streak
+          </p>
+          <img
+            src="/fire.svg"
+            alt=""
+            className="rh-fire-alive relative z-10 w-[18px] sm:w-[22px]"
+            style={{ animation: "rh_fire_alive 1.35s ease-in-out infinite" }}
+          />
+        </div>
+      </header>
+
+      {/*
+        The figures.
+
+        Two to a row on a phone, five across on a wide browser. Total Hours is
+        the fifth and is plan-gated: it moved here from the Profile page with
+        its lock intact, because the tile that sells a plan belongs on the
+        screen everybody opens rather than the one they visit to change their
+        password.
+      */}
+      <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <StatTile
+          icon={<FiBookOpen size={18} aria-hidden="true" />}
+          tint="#F59E0B"
+          value={completedBooks}
+          label="Books Read"
+        />
+        <StatTile
+          icon={<FiFileText size={18} aria-hidden="true" />}
+          tint="var(--brand)"
+          value={stats?.pagesToday ?? 0}
+          label="Pages Today"
+        />
+        <StatTile
+          icon={<FiTrendingUp size={18} aria-hidden="true" />}
+          tint="#10B981"
+          value={stats?.currentStreak ?? 0}
+          label="Days Reading Streak"
+        />
+        <StatTile
+          icon={<FiEdit3 size={18} aria-hidden="true" />}
+          tint="#A855F7"
+          value={totalHighlights + noteCount}
+          label="Notes & Highlights"
+        />
+        {stats?.advanced === false ? (
+          <LockedHoursTile canOffer={canOffer} onSeePlans={() => navigate("/plans")} />
+        ) : (
+          <StatTile
+            icon={<FiClock size={18} aria-hidden="true" />}
+            tint="#0EA5E9"
+            value={`${stats?.totalHoursRead ?? 0}h`}
+            label="Total Hours"
+          />
+        )}
+      </section>
+
+      {/* The goal, and the quote beside it on a wide browser. */}
+      <section className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+        <div
+          className="relative flex min-h-[177px] flex-col justify-between overflow-hidden rounded-[20px] px-4 py-5 text-white"
+          style={{ backgroundColor: "var(--brand-500)" }}
+        >
+          <span className="absolute -top-[30px] right-10 h-[100px] w-[100px] rounded-full bg-white/20" />
+          <span className="absolute top-30 -left-[40px] h-[100px] w-[100px] rounded-full bg-white/20" />
+
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <div className="flex items-center">
+              <img src="/Group2.svg" alt="" className="h-[20px] w-[20px]" />
+              <p className="pl-2 font-medium">Daily Reading Goal</p>
+            </div>
+            {/*
+              The shortcut to a reading session.
+
+              It is also the one-tap route to Focus now that the four
+              shortcut tiles are gone: on a phone the bottom bar carries
+              Home, Library, Notes and Explore, and Focus is otherwise only
+              reachable through the More sheet.
+            */}
+            <button
+              type="button"
+              onClick={() => navigate("/focus")}
+              className="shrink-0 rounded-full bg-white/20 px-3 py-1.5 text-label_Small font-semibold text-white transition-colors hover:bg-white/30"
+            >
+              Start Reading
+            </button>
           </div>
-          <div className="flex flex-col">
-            <span className="flex items-baseline-last">
-              <p className="text-display_Medium leading-10">
-                {todayMinutesDisplay}
-              </p>
-              <p className="">/ {dailyGoal} min</p>
+
+          <div className="relative z-10 flex flex-col">
+            <span className="flex items-baseline gap-1">
+              <p className="text-display_Medium leading-10 tabular-nums">{todayMinutesDisplay}</p>
+              <p>/ {dailyGoal} min</p>
             </span>
-            <span className="w-full bg-brand-wash h-[14px] flex rounded-full overflow-hidden">
+            <span className="mt-1 flex h-[14px] w-full overflow-hidden rounded-full bg-brand-wash">
               <span
-                className="h-full bg-brand-strong rounded-full transition-all duration-300"
+                className="h-full rounded-full bg-brand-strong transition-all duration-300"
                 style={{ width: `${progressPct}%` }}
               />
             </span>
           </div>
-          <div>
-            <p className="font-medium">
-              {remainingMinutes === 0
-                ? `You have reached your goal of today`
-                : `${remainingMinutes} minutes to reach your goal `}
-            </p>
-          </div>
+
+          <p className="relative z-10 font-medium">
+            {remainingMinutes === 0
+              ? "You have reached your goal of today"
+              : `${remainingMinutes} minutes to reach your goal`}
+          </p>
         </div>
-      </div>
 
-      {/*
-        The four shortcuts.
+        <div className="flex min-h-[133px] flex-col justify-between gap-3 rounded-[20px] bg-surface p-5">
+          <p className="text-tittle_Small text-ink-soft">Daily Inspiration</p>
+          <p className="text-body_Medium font-medium leading-snug text-ink">
+            &ldquo;Reading is essential for those who seek to rise above the ordinary&rdquo;
+          </p>
+          <p className="text-tittle_Small text-primary">- Jim John</p>
+        </div>
+      </section>
 
-        Each tile was a fixed 79px inside a `justify-between` row: four of them
-        plus the page padding came to more than a phone viewport, so the whole
-        page scrolled sideways. A four-column grid lets them share whatever
-        width there is, and `max-w` stops them becoming four enormous squares
-        on a desktop.
-
-        The whole tile is the button now. Only the coloured icon square was
-        clickable before, so tapping the word "Library" did nothing -- and the
-        word is the part that says where you are going.
-      */}
-      <div className="grid grid-cols-4 gap-2 px-[16px] pb-5 sm:gap-4">
-        {QUICK_ACTIONS.map((action) => (
-          <button
-            key={action.label}
-            type="button"
-            onClick={() => navigate(action.to)}
-            className="mx-auto flex h-[80px] w-full max-w-[96px] flex-col items-center justify-center gap-1 rounded-[15.89px] bg-surface transition-colors hover:bg-surface-variant"
-          >
-            <span
-              className="flex h-[42px] w-[42px] items-center justify-center rounded-[8.45px]"
-              style={{ backgroundColor: action.tint }}
-            >
-              <img src={action.icon} alt="" className="w-[24px]" />
-            </span>
-            <span className="text-[var(--ink-soft)] text-body_Small">{action.label}</span>
-          </button>
-        ))}
-      </div>
-
-      {/*
-        The offer, on the screen everybody opens.
-
-        It disappears entirely for a reader who already subscribes, and for a
-        reader on an instance with nothing on sale -- both decided inside the
-        component, from one cached /billing/me, so no other home-screen state
-        has to know about billing. Its own margins, because it also has to
-        take no space at all when it does not render.
-
-        The list names only limits a reader's own plan actually lifts.
-        Reading groups are weighed against the community, not the person, so
-        a personal plan does nothing for them and promising it here would
-        have sold something this button cannot buy. Communities a reader
-        *runs* are the other way round — `communities.create` is weighed
-        against the person — so that one belongs in the list.
-
-        Books kept offline used to be in this sentence and is not any more.
-        The web client has no offline library: the only thing it downloads is
-        a public-domain file straight to the reader's own disk, which nothing
-        counts and no plan limits. Naming it here sold a benefit that does not
-        exist on this platform.
-      */}
       <UpgradeNudge
         variant="card"
         title="Room to grow"
         message="Everything you read today stays free. A plan lifts the limits on reading buddies, the communities you run and your reading statistics."
-        className="mx-[16px] mb-5"
       />
 
-      <div className="px-[16px] pb-10">
-        <div className="bg-surface px-[16px] min-h-[133px] rounded-[20px] py-[20px] flex flex-col justify-between">
-          <p className="text-tittle_Small text-[var(--ink-soft)]">Daily Inspiration</p>
-          <p className="text-ink font-medium text-[14px] leading-4">
-            “Reading is essential for those who seek to rise above the ordinary”
-          </p>
-          <p className="text-primary text-tittle_Small">- Jim John</p>
-        </div>
-      </div>
+      {/*
+        Continue reading, or the first-run prompt.
 
-      {!loading ? (
-        filtered.length > 0 ? (
-          <div className="px-4">
-            <div className="font-medium mb-5">Continue Reading</div>
-            {filtered.map((file) => {
+        The dashed box is for a reader with no books at all. A reader who has
+        books but none in progress gets a different line, because telling them
+        to upload their first book when their library is full reads as the
+        page having lost their work.
+      */}
+      {loading ? (
+        <LoadingContCard />
+      ) : reading.length > 0 ? (
+        <section className="flex flex-col gap-4">
+          <h2 className="text-tittle_Medium font-semibold text-ink">Continue Reading</h2>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {reading.map((file) => {
               const page = currentPage[file._id] ?? file.lastPageRead ?? 0;
               return (
                 <ContCard
@@ -377,33 +475,118 @@ const Home = () => {
                   page={page}
                   totalPage={file.pages}
                   progress={getProgress(page, file.pages)}
-                  onOpen={() => {
-                    file.fileUrl?.endsWith(".pdf")
-                      ? openPdf(file)
-                      : openEpub(file);
-                  }}
-                  progPercent={getProgress(page, file.pages) + "%"}
+                  progPercent={`${getProgress(page, file.pages)}%`}
                   continueRead={page < 1 ? "Start Reading" : "Continue Reading"}
                   coverImage={file.coverImageUrl}
                   file={file}
+                  onOpen={() => openBook(file)}
+                  className="flex h-full flex-col justify-between"
                 />
               );
             })}
           </div>
-        ) : (
-          <div className="flex px-4 pt-5 justify-center flex-col text-center">
-            <p>Nothing here for now...try reading some books</p>
-            <p className="mt-2">
-              Go to{" "}
-              <a href="/library" className="underline text-primary">
-                Library
-              </a>
-            </p>
+        </section>
+      ) : hasAnyBook ? (
+        <section className="rounded-[20px] border border-line bg-surface p-8 text-center">
+          <p className="text-body_Medium text-ink-soft">
+            Nothing in progress. Open something from your library to pick up again.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate("/library")}
+            className="mt-4 rounded-full bg-brand px-5 py-2 text-label_Large font-semibold text-white transition-colors hover:bg-brand-strong"
+          >
+            Go to Library
+          </button>
+        </section>
+      ) : (
+        <section className="flex flex-col items-center gap-4 rounded-[20px] border-2 border-dashed border-brand bg-surface px-6 py-10 text-center">
+          <p className="text-body_Medium text-ink-soft">
+            You haven&rsquo;t started reading any book yet.
+            <br />
+            Upload your first book to get started.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate("/library")}
+            className="flex items-center gap-2 rounded-full bg-brand px-5 py-2 text-label_Large font-semibold text-white transition-colors hover:bg-brand-strong"
+          >
+            <FiUploadCloud size={16} aria-hidden="true" />
+            Upload
+          </button>
+        </section>
+      )}
+
+      {/*
+        Suggested.
+
+        Hidden entirely when there is nothing to suggest, rather than showing
+        an empty heading -- on a fresh instance nobody has shared a book yet
+        and a permanently empty shelf is worse than no shelf.
+      */}
+      {(suggestedLoading || suggested.length > 0) && (
+        <section className="flex flex-col gap-1">
+          <h2 className="text-tittle_Medium font-semibold text-ink">Suggested for you</h2>
+          <p className="text-label_Medium text-ink-soft">Shared by other readers here</p>
+
+          <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {suggestedLoading
+              ? [0, 1, 2, 3].map((key) => (
+                  <div key={key} className="h-[260px] animate-pulse rounded-xl bg-surface" />
+                ))
+              : suggested.map((book) => (
+                  <article
+                    key={book._id}
+                    className="flex flex-col gap-2 rounded-xl bg-surface p-3"
+                  >
+                    <img
+                      src={book.coverImageUrl || "/note_stack.svg"}
+                      alt={`Cover of ${book.title}`}
+                      loading="lazy"
+                      className="aspect-[2/3] w-full rounded-lg bg-surface-variant object-cover"
+                    />
+                    <p className="line-clamp-2 text-label_Large font-semibold text-ink">
+                      {book.title}
+                    </p>
+                    {/*
+                      Readers, not an author. `discover/recommended` returns
+                      only the title, cover and page count -- there is no
+                      author field on a shared book, and inventing one would
+                      put a name under a cover that nobody wrote.
+                    */}
+                    <p className="text-label_Small text-ink-faint">
+                      {readerLabel(book.readers) ??
+                        (book.pages > 0 ? `${book.pages} pages` : "Shared book")}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => addSuggested(book)}
+                      disabled={book.inLibrary || addingId === book._id}
+                      className={`mt-auto flex items-center justify-center gap-1 rounded-full py-2 text-label_Medium font-semibold text-white transition-colors ${
+                        book.inLibrary ? "bg-success" : "bg-brand hover:bg-brand-strong"
+                      }`}
+                    >
+                      {addingId === book._id ? (
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                        />
+                      ) : book.inLibrary ? (
+                        <>
+                          <FiCheck size={14} aria-hidden="true" /> In library
+                        </>
+                      ) : (
+                        <>
+                          <FiPlus size={14} aria-hidden="true" /> Add to Library
+                        </>
+                      )}
+                    </button>
+                  </article>
+                ))}
           </div>
-        )
-      ) : <LoadingContCard/>}
-    </div>}
-    </>
+        </section>
+      )}
+    </div>
   );
 };
 
