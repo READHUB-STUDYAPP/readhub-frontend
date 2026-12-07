@@ -14,6 +14,8 @@ import { LuSearch } from 'react-icons/lu';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
+import useShopOpen from '../Util/useShopOpen';
+
 import { discoverApi, quoteForToday, readerLabel } from '../services/discover';
 
 /**
@@ -96,6 +98,13 @@ const getDownloadFileName = (book, downloadUrl) => {
 
 export default function Explore() {
   const navigate = useNavigate();
+  /*
+    The shop is only advertised once there is something in it. Before an
+    author has listed anything, this card sends a reader to an empty shelf
+    and the promise it makes -- Nigerian authors, paid -- is one nothing can
+    keep yet.
+  */
+  const shopOpen = useShopOpen();
   const quote = quoteForToday();
 
   const [trending, setTrending] = useState([]);
@@ -167,9 +176,7 @@ export default function Explore() {
 
     try {
       const url =
-        'https://gutendex.com/books?search=' +
-        encodeURIComponent(trimmed) +
-        '&languages=en';
+        'https://gutendex.com/books?search=' + encodeURIComponent(trimmed) + '&languages=en';
       const response = await fetch(url);
       const data = await response.json();
       if (!response.ok) throw new Error(data?.detail || 'Unable to fetch books.');
@@ -227,26 +234,29 @@ export default function Explore() {
 
         Beside the Gutenberg row rather than instead of it, and above it: both
         answer "find me a book", and the difference worth drawing is that one
-        is free and out of copyright while the other is a Nigerian author
-        being paid. Saying so here is the whole reason this sits on Explore
-        and not in a corner of the profile menu.
+        is free and out of copyright while the other is an author being paid
+        for it. Saying so here is the whole reason this sits on Explore and
+        not in a corner of the profile menu.
       */}
-      <section className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-tittle_Large font-bold text-ink">Bookshop</h2>
-          <p className="text-label_Medium text-ink-soft">
-            Books by Nigerian authors, sold here and read in your library.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => navigate('/marketplace')}
-          aria-label="Open the bookshop"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-wash text-brand transition-colors hover:bg-brand/15"
-        >
-          <FiShoppingBag size={20} />
-        </button>
-      </section>
+      {shopOpen && (
+        <section className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h2 className="text-tittle_Large font-bold text-ink">Bookshop</h2>
+            <p className="text-label_Medium text-ink-soft">
+              Stories straight from the authors who wrote them. Buy once, read forever in your
+              library.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/marketplace')}
+            aria-label="Open the bookshop"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-wash text-brand transition-colors hover:bg-brand/15"
+          >
+            <FiShoppingBag size={20} />
+          </button>
+        </section>
+      )}
 
       {/* Public-domain books, searched on Project Gutenberg. */}
       <section className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
