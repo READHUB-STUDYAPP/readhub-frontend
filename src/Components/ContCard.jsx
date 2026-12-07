@@ -10,7 +10,7 @@ const ContCard = ({
   onOpen,
   progPercent,
   continueRead,
-  hideNotStarted,
+  className,
   file,
   coverImage,
   onDelete,
@@ -24,9 +24,19 @@ const ContCard = ({
 }) => {
   const validProgress = Math.min(100, Math.max(0, progress));
 
+  /*
+    The caller's spacing wins, rather than being layered on top of the card's
+    own.
+
+    This used to append whatever was passed to a hardcoded `mb-8`, which left
+    two margin utilities of equal specificity fighting over sheet order -- and
+    appended the string "undefined" as a class for the one caller that passes
+    nothing. In a grid the gap does the spacing, so the dashboard needs this
+    margin gone, not overruled.
+  */
   return (
     <div
-      className={`bg-surface p-4 rounded-[10px] mb-8 ${hideNotStarted}`}
+      className={`bg-surface p-4 rounded-[10px] ${className ?? "mb-8"}`}
     >
       <div className="flex gap-4 mb-4">
         <div className="h-[136px] w-[110px] shrink-0 rounded-[10px] bg-primary max-xsm:w-[100px] max-xsm:h-[120px] overflow-hidden">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ReadHubImages } from '../../assets/asset';
 import { useNavigate } from 'react-router-dom';
 import ProfilePhotoSelector from '../../Components/ProfilePhotoSelector';
@@ -7,7 +7,6 @@ import axiosConfig from '../../Util/axiosConfig';
 import { useFiles } from '../../Context/FileContext';
 import ThemeToggle from '../../Components/ThemeToggle';
 import Achievements from '../../Components/Achievements';
-import LockedStat from '../../Components/LockedStat';
 import PlanBadge from '../../Components/PlanBadge';
 
 const Profile = () => {
@@ -15,45 +14,14 @@ const Profile = () => {
     const [user, setUser] = useState(null);
     const fileInputRef = useRef(null);
     const navigate = useNavigate();
-    const { files, highlights: highlightMap, currentPage, readingGoal, liveReadingMinutes } = useFiles()
+    const { readingGoal, liveReadingMinutes } = useFiles()
     const [stats, setStats] = useState(null)
 
-    // Match Library.jsx "completed/reading" logic so Statistics aligns with what user sees in Library.
-      const { completedFromLibrary, readingFromLibrary } = useMemo(() => {
-        const list = Array.isArray(files) ? files : []
-        let completedCount = 0
-        let readingCount = 0
-    
-        list.forEach((b) => {
-          const id = b?._id
-          const pages = Number(b?.pages || 0)
-          if (!id || !Number.isFinite(pages) || pages <= 0) return
-    
-          const page = Number(currentPage?.[id] ?? b?.lastPageRead ?? 0)
-          if (!Number.isFinite(page)) return
-    
-          if (page >= pages) {
-            completedCount += 1
-          } else if (page > 0 && page < pages) {
-            readingCount += 1
-          }
-        })
-    
-        return { completedFromLibrary: completedCount, readingFromLibrary: readingCount }
-      }, [files, currentPage])
-
-    const completedBooks = completedFromLibrary
-    const currentlyReading = readingFromLibrary
-
-    const totalBooks = Array.isArray(files) ? files.length : 0;
-
-    const totalHighlights = useMemo(() => {
-        const entries = Object.values(highlightMap || {})
-        return entries.reduce(
-          (sum, items) => sum + (Array.isArray(items) ? items.length : 0),
-          0,
-        )
-      }, [highlightMap])
+    /*
+        The books-finished and highlights counts that used to be derived here
+        moved to the dashboard with the tiles that showed them. `stats` stays:
+        this page still draws the reading-goal card from it.
+    */
 
     useEffect(() => {
         const fetchUserProfile = async () => {
@@ -207,46 +175,16 @@ const Profile = () => {
                     <ThemeToggle className="w-auto shrink-0" />
                 </div>
 
-                <div className="cards grid grid-cols-2 gap-4 mt-10">
-                    <div className="flex flex-col gap-3 bg-surface p-5 rounded-lg">
-                        <span>
-                            <img src={ReadHubImages.bookIcon} alt="" className="w-6 h-6" />
-                        </span>
-                        <span className="font-semibold text-xl">{completedBooks}</span>
-                        <span className="font-light">Books Read</span>
-                    </div>
-                    {/*
-                        The same figure as the Statistics screen, and the same
-                        reason it cannot simply be zeroed: the server omits a
-                        lifetime total it will not show, so `?? 0` here turned
-                        "we are not telling you" into "you have read nothing".
-                    */}
-                    {stats?.advanced === false ? (
-                        <LockedStat label="Total Hours" />
-                    ) : (
-                        <div className="flex flex-col gap-3 bg-surface p-5 rounded-lg">
-                            <span>
-                                <img src={ReadHubImages.timeIcon} alt="" className="w-6 h-6" />
-                            </span>
-                            <span className="font-semibold text-xl">{stats?.totalHoursRead ?? 0}h</span>
-                            <span className="font-light">Total Hours</span>
-                        </div>
-                    )}
-                    <div className="flex flex-col gap-3 bg-surface p-5 rounded-lg">
-                        <span>
-                            <img src={ReadHubImages.fireIcon} alt="" className="w-6 h-8" />
-                        </span>
-                        <span className="font-semibold text-xl">{stats?.currentStreak ?? 0}</span>
-                        <span className="font-light">Day Streak</span>
-                    </div>
-                    <div className="flex flex-col gap-3 bg-surface p-5 rounded-lg">
-                        <span>
-                            <img src={ReadHubImages.highlightIcon} alt="" className="w-8 h-8" />
-                        </span>
-                        <span className="font-semibold text-xl">{totalHighlights}</span>
-                        <span className="font-light">Highlights</span>
-                    </div>
-                </div>
+                {/*
+                    The four stat tiles used to sit here.
+
+                    They live on the dashboard now -- the screen a reader opens
+                    first -- rather than being read twice in two places that
+                    could drift apart. Total Hours went with them, lock and
+                    all, so the figure a plan unlocks is still offered where it
+                    is most likely to be seen. The full breakdown is still a
+                    tap away under Statistics, below.
+                */}
 
                 <div className="mt-10">
                     <Achievements />
